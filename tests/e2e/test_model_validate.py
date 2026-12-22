@@ -14,6 +14,7 @@ from pdikit.cli import cli
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 VALIDATION_DIR = FIXTURES / "snippets" / "tmdl" / "validation"
 SNIPPETS_DIR = FIXTURES / "snippets" / "tmdl"
+SALES_MODEL_DIR = FIXTURES / "models" / "sales" / "Sales.SemanticModel"
 ENVELOPE_KEYS = {"schema_version", "command", "ok", "data", "warnings", "error"}
 ERROR_KEYS = {"code", "message", "hint", "details", "location", "diagnostics"}
 DIAGNOSTIC_KEYS = {"id", "severity", "message", "hint", "details", "location"}
@@ -144,7 +145,14 @@ def test_single_hard_error_uses_singular_summary(tmp_path: Path) -> None:
     assert result.exit_code == 1
     payload = json.loads(result.stdout)
     assert payload["error"]["message"] == "Validation failed with 1 error."
-    assert [item["id"] for item in payload["error"]["diagnostics"]] == ["tmdl.duplicate-property"]
+    diagnostics = payload["error"]["diagnostics"]
+    assert [item["id"] for item in diagnostics] == ["tmdl.duplicate-property"]
+    details = diagnostics[0]["details"]
+    assert details["first_file"] == "tables/T.tmdl"
+    assert details["first_start_line"] == 4
+    assert details["first_start_column"] == 3
+    assert diagnostics[0]["location"]["file"] == "tables/T.tmdl"
+    assert diagnostics[0]["location"]["start"]["line"] == 5
 
 
 def test_hard_error_human_output_lists_nested_diagnostics_on_stderr(tmp_path: Path) -> None:
@@ -179,18 +187,75 @@ def test_every_hard_error_fixture_exits_one_under_validation_failed(
     assert all(item["severity"] == "error" for item in payload["error"]["diagnostics"])
 
 
-def test_syntax_errors_suppress_semantic_rules(tmp_path: Path) -> None:
-    model = _copy_case(tmp_path, "multiple_errors")
-    tables = model / "tables"
+def test_syntax_errors_suppress_semantic_checks_in_the_affected_scope(tmp_path: Path) -> None:
+    model = tmp_path / "Scope.SemanticModel"
+    definition = model / "definition"
+    tables = definition / "tables"
+    tables.mkdir(parents=True)
+    (definition / "model.tmdl").write_text(
+        "model Scope\n\nref table T\nref table Bad\n",
+        encoding="utf-8",
+    )
+    shutil.copytree(VALIDATION_DIR / "duplicate_property" / "tables", tables, dirs_exist_ok=True)
     (tables / "Bad.tmdl").write_bytes((SNIPPETS_DIR / "malformed_unclosed_quote.tmdl").read_bytes())
     result = _invoke("--model", str(model), "--json")
     assert result.exit_code == 1
     payload = json.loads(result.stdout)
     error = payload["error"]
     assert error["code"] == "validation.failed"
-    diagnostic_ids = {item["id"] for item in error["diagnostics"]}
-    assert diagnostic_ids == {"tmdl.syntax.unclosed-quote"}
+    assert [item["id"] for item in error["diagnostics"]] == [
+        "tmdl.duplicate-property",
+        "tmdl.syntax.unclosed-quote",
+    ]
     assert all(item["severity"] == "error" for item in error["diagnostics"])
     assert all(item["severity"] == "warning" for item in payload["warnings"])
-    warning_ids = {item["id"] for item in payload["warnings"]}
-    assert "tmdl.document-comment" in warning_ids
+    assert "model.dangling-ref" not in {item["id"] for item in payload["warnings"]}
+    assert "tmdl.document-comment" in {item["id"] for item in payload["warnings"]}
+
+
+def test_realistic_sales_model_validates_without_hard_errors(tmp_path: Path) -> None:
+    model = tmp_path / SALES_MODEL_DIR.name
+    shutil.copytree(SALES_MODEL_DIR, model)
+    result = _invoke("--model", str(model), "--json")
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["ok"] is True
+    assert payload["data"] == {"valid": True, "error_count": 0, "warning_count": 1}
+    assert [item["id"] for item in payload["warnings"]] == ["tmdl.unknown-property"]
+    assert str(tmp_path) not in result.stdout
+
+
+SYNTAX_CASES = (
+    ("malformed_unclosed_quote.tmdl", "tmdl.syntax.unclosed-quote"),
+    ("malformed_unclosed_fence.tmdl", "tmdl.syntax.unclosed-fence"),
+    ("malformed_unclosed_expression.tmdl", "tmdl.syntax.unclosed-expression"),
+    ("malformed_mixed_indentation.tmdl", "tmdl.syntax.mixed-indentation"),
+    ("malformed_bad_indent.tmdl", "tmdl.syntax.bad-indent"),
+    ("malformed_unclosed_text_value.tmdl", "tmdl.syntax.unclosed-quote"),
+    ("malformed_unsupported_encoding.tmdl", "tmdl.encoding.unsupported"),
+)
+
+
+@pytest.mark.parametrize(
+    ("snippet", "expected_id"),
+    SYNTAX_CASES,
+    ids=[case[0] for case in SYNTAX_CASES],
+)
+def test_every_hard_syntax_and_encoding_fixture_exits_one(
+    tmp_path: Path,
+    snippet: str,
+    expected_id: str,
+) -> None:
+    model = tmp_path / "Syntax.SemanticModel"
+    tables = model / "definition" / "tables"
+    tables.mkdir(parents=True)
+    (model / "definition" / "model.tmdl").write_text("model Syntax\n", encoding="utf-8")
+    (tables / "Bad.tmdl").write_bytes((SNIPPETS_DIR / snippet).read_bytes())
+    result = _invoke("--model", str(model), "--json")
+    assert result.exit_code == 1, result.output
+    payload = json.loads(result.stdout)
+    assert payload["error"]["code"] == "validation.failed"
+    diagnostics = payload["error"]["diagnostics"]
+    assert [item["id"] for item in diagnostics] == [expected_id]
+    assert diagnostics[0]["severity"] == "error"
+    assert diagnostics[0]["location"]["file"] == "tables/Bad.tmdl"

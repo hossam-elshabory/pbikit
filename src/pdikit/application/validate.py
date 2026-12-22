@@ -5,22 +5,19 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from pdikit.domain.diagnostics import order_diagnostics
+from pdikit.domain.diagnostics import HARD_PARSER_DIAGNOSTIC_IDS, order_diagnostics
 from pdikit.domain.rules import validate_snapshot
 from pdikit.domain.values import Severity
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
     from pathlib import Path
 
+    from pdikit.application.inspect import LocateModel
     from pdikit.domain.diagnostics import Diagnostic
-    from pdikit.ports.model_store import LoadedModel, ModelLocation, ModelStore
+    from pdikit.domain.values import DocumentId
+    from pdikit.ports.model_store import LoadedModel, ModelStore
 
 __all__ = ["ModelValidation", "validate_model"]
-
-type LocateModel = Callable[[Path | None, Path], ModelLocation]
-
-_HARD_PARSER_PREFIXES = ("tmdl.syntax.", "tmdl.encoding.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,10 +30,13 @@ class ModelValidation:
     warnings: tuple[Diagnostic, ...]
 
 
-def _has_hard_parser_error(diagnostics: tuple[Diagnostic, ...]) -> bool:
-    return any(
-        diagnostic.severity is Severity.ERROR and diagnostic.id.startswith(_HARD_PARSER_PREFIXES)
+def _suppressed_documents(diagnostics: tuple[Diagnostic, ...]) -> frozenset[DocumentId]:
+    return frozenset(
+        diagnostic.source.document
         for diagnostic in diagnostics
+        if diagnostic.severity is Severity.ERROR
+        and diagnostic.id in HARD_PARSER_DIAGNOSTIC_IDS
+        and diagnostic.source is not None
     )
 
 
@@ -50,9 +50,10 @@ def validate_model(
     """Resolve, load, and validate a model without writing to disk."""
     location = locate_model(model_path, cwd)
     loaded = store.load(location)
-    rule_diagnostics: tuple[Diagnostic, ...] = ()
-    if not _has_hard_parser_error(loaded.diagnostics):
-        rule_diagnostics = validate_snapshot(loaded.snapshot)
+    rule_diagnostics = validate_snapshot(
+        loaded.snapshot,
+        suppressed_documents=_suppressed_documents(loaded.diagnostics),
+    )
     diagnostics = order_diagnostics(
         (*loaded.diagnostics, *rule_diagnostics),
         loaded.snapshot.document_ids,

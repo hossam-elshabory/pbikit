@@ -4,18 +4,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 import pytest
 
+import pdikit.domain.rules as rules_module
 from pdikit.adapters.tmdl.parser import read_tmdl
 from pdikit.adapters.tmdl.snapshot_builder import build_snapshot
-from pdikit.codes import CODE_REGISTRY, CodeCategory
-from pdikit.domain.rules import validate_snapshot
+from pdikit.codes import CODE_REGISTRY, CodeCategory, get_code_spec
+from pdikit.domain.diagnostics import Diagnostic
+from pdikit.domain.rules import RULES, Rule, validate_snapshot
+from pdikit.domain.snapshot import Snapshot
 from pdikit.domain.values import DocumentId, Severity
-
-if TYPE_CHECKING:
-    from pdikit.domain.diagnostics import Diagnostic
 
 SNIPPET_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "snippets" / "tmdl"
 VALIDATION_DIR = SNIPPET_DIR / "validation"
@@ -704,3 +703,74 @@ def test_every_tmdl_and_model_code_has_an_exact_fixture_test() -> None:
         if spec.category in {CodeCategory.TMDL_MODEL_ERROR, CodeCategory.TMDL_MODEL_WARNING}
     }
     assert covered == catalogue
+
+
+DOMAIN_RULE_IDS = {
+    "tmdl.duplicate-property",
+    "model.duplicate-declaration",
+    "model.duplicate-child",
+    "model.duplicate-ref",
+    "model.missing-ref-target",
+    "model.ambiguous-relationship-file",
+    "model.unsafe-filename",
+    "relationship.missing-endpoint",
+    "relationship.duplicate",
+    "column.missing-sort-target",
+    "measure.missing-table",
+    "model.dangling-ref",
+    "model.orphan-file",
+    "table.no-columns",
+    "measure.empty-expression",
+}
+
+
+def test_rule_registry_is_static_and_matches_the_canonical_code_registry() -> None:
+    assert isinstance(RULES, tuple)
+    assert {rule.id for rule in RULES} == DOMAIN_RULE_IDS
+    for rule in RULES:
+        expected_category = (
+            CodeCategory.TMDL_MODEL_ERROR
+            if rule.severity is Severity.ERROR
+            else CodeCategory.TMDL_MODEL_WARNING
+        )
+        assert get_code_spec(rule.id).category is expected_category
+
+
+def test_validate_snapshot_stamps_registered_rule_id_and_severity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def mismatched_check(snapshot: Snapshot) -> tuple[Diagnostic, ...]:
+        del snapshot
+        return (
+            Diagnostic(
+                id="table.no-columns",
+                severity=Severity.WARNING,
+                message="mismatched",
+            ),
+        )
+
+    monkeypatch.setattr(
+        rules_module,
+        "RULES",
+        (Rule(id="model.orphan-file", severity=Severity.ERROR, check=mismatched_check),),
+    )
+    result = validate_snapshot(Snapshot())
+    assert len(result) == 1
+    assert result[0].id == "model.orphan-file"
+    assert result[0].severity is Severity.ERROR
+
+
+def test_duplicate_diagnostic_exposes_both_spans_in_details() -> None:
+    diagnostics = _validated_diagnostics("duplicate_property")
+    assert len(diagnostics) == 1
+    diagnostic = diagnostics[0]
+    assert diagnostic.related_sources
+    assert diagnostic.details_dict() == {
+        "first_file": "tables/T.tmdl",
+        "first_start_offset": 21,
+        "first_end_offset": 37,
+        "first_start_line": 4,
+        "first_start_column": 3,
+        "first_end_line": 4,
+        "first_end_column": 19,
+    }

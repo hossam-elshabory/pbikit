@@ -10,9 +10,25 @@ if TYPE_CHECKING:
 
     from pdikit.domain.values import DocumentId, Severity, SourceRef
 
-__all__ = ["DetailValue", "Diagnostic", "order_diagnostics"]
+__all__ = [
+    "HARD_PARSER_DIAGNOSTIC_IDS",
+    "DetailValue",
+    "Diagnostic",
+    "order_diagnostics",
+]
 
 type DetailValue = str | int | float | bool | None
+
+HARD_PARSER_DIAGNOSTIC_IDS: frozenset[str] = frozenset(
+    {
+        "tmdl.syntax.unclosed-quote",
+        "tmdl.syntax.unclosed-fence",
+        "tmdl.syntax.unclosed-expression",
+        "tmdl.syntax.bad-indent",
+        "tmdl.syntax.mixed-indentation",
+        "tmdl.encoding.unsupported",
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)

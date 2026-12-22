@@ -92,16 +92,31 @@ def test_order_sorts_same_offset_by_rule_id_then_message_then_nonlocated() -> No
     assert [diagnostic.message for diagnostic in ordered] == ["a", "z", "b", "no location"]
 
 
-def test_order_deduplicates_by_id_location_and_message() -> None:
-    source = _source(TABLE, 10, 20)
-    first = _diagnostic(
+def test_order_deduplicates_by_id_location_and_message_across_documents() -> None:
+    model_source = _source(MODEL, 3, 8)
+    table_source = _source(TABLE, 10, 20)
+    first_model = _diagnostic(
+        "model.dangling-ref",
+        severity=Severity.WARNING,
+        message="duplicate model",
+        source=model_source,
+        hint="first hint",
+    )
+    duplicate_model = _diagnostic(
+        "model.dangling-ref",
+        severity=Severity.WARNING,
+        message="duplicate model",
+        source=_source(MODEL, 3, 8),
+        hint="second hint",
+    )
+    first_table = _diagnostic(
         "measure.empty-expression",
         severity=Severity.WARNING,
         message="duplicate",
-        source=source,
+        source=table_source,
         hint="first hint",
     )
-    duplicate = _diagnostic(
+    duplicate_table = _diagnostic(
         "measure.empty-expression",
         severity=Severity.WARNING,
         message="duplicate",
@@ -112,10 +127,17 @@ def test_order_deduplicates_by_id_location_and_message() -> None:
         "measure.empty-expression",
         severity=Severity.WARNING,
         message="different",
-        source=source,
+        source=table_source,
     )
-    ordered = order_diagnostics([first, duplicate, different_message], (TABLE,))
-    assert len(ordered) == 2
-    assert ordered[0].message == "different"
-    assert ordered[1].message == "duplicate"
-    assert ordered[1].hint == "first hint"
+    ordered = order_diagnostics(
+        [different_message, first_table, duplicate_table, first_model, duplicate_model],
+        (MODEL, TABLE),
+    )
+    assert len(ordered) == 3
+    assert [diagnostic.message for diagnostic in ordered] == [
+        "duplicate model",
+        "different",
+        "duplicate",
+    ]
+    assert ordered[0].hint == "first hint"
+    assert ordered[2].hint == "first hint"

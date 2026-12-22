@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import click
 
@@ -18,7 +19,10 @@ from pdikit.cli.render import (
 )
 from pdikit.errors import PdikitError
 
-__all__ = ["validate_command"]
+if TYPE_CHECKING:
+    from pydantic import JsonValue
+
+__all__ = ["build_validate_payload", "validate_command"]
 
 _VALIDATE_COMMAND = "model validate"
 
@@ -30,6 +34,15 @@ def _plural(count: int, singular: str, plural: str) -> str:
 def _failure_summary(error_count: int) -> str:
     noun = _plural(error_count, "error", "errors")
     return f"Validation failed with {error_count} {noun}."
+
+
+def build_validate_payload(warning_count: int) -> dict[str, JsonValue]:
+    """Build the deterministic JSON ``data`` payload for ``model validate``."""
+    return {
+        "valid": True,
+        "error_count": 0,
+        "warning_count": warning_count,
+    }
 
 
 def _success_summary(warning_count: int) -> str:
@@ -54,11 +67,7 @@ def _validate(model_path: Path | None, *, json_output: bool) -> None:
             warnings=warning_models,
         )
     if json_output:
-        payload = {
-            "valid": True,
-            "error_count": 0,
-            "warning_count": len(validation.warnings),
-        }
+        payload = build_validate_payload(len(validation.warnings))
         envelope = envelope_success(_VALIDATE_COMMAND, payload, warnings=warning_models)
         click.echo(format_envelope_json(envelope))
         return

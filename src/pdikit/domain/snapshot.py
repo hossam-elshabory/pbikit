@@ -151,6 +151,15 @@ class Snapshot:
     document_ids: tuple[DocumentId, ...] = ()
     documents: tuple[TmdlDocument, ...] = ()
 
+    def __post_init__(self) -> None:
+        if not self.documents:
+            return
+        derived = tuple(document.document_id for document in self.documents)
+        if self.document_ids and self.document_ids != derived:
+            msg = "snapshot document_ids must match documents order"
+            raise ValueError(msg)
+        object.__setattr__(self, "document_ids", derived)
+
     def table(self, name: ObjectName) -> Table | None:
         """Return the table matching ``name`` case-insensitively."""
         return next((table for table in self.tables if table.name == name), None)

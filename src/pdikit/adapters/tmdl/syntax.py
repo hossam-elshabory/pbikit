@@ -5,6 +5,11 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from pdikit.domain.refs import (
+    REF_KINDS,
+    canonical_ref_kind,
+    ref_declaration_keywords,
+)
 from pdikit.domain.values import ExpressionLanguage, ObjectName
 
 if TYPE_CHECKING:
@@ -200,18 +205,6 @@ KNOWN_PROPERTIES = frozenset(
 
 PROPERTY_CANONICAL_CASING: Mapping[str, str] = {prop.casefold(): prop for prop in KNOWN_PROPERTIES}
 
-REF_KINDS: Mapping[str, str] = {
-    "table": "table",
-    "role": "role",
-    "perspective": "perspective",
-    "culture": "culture",
-    "cultureinfo": "cultureInfo",
-    "expression": "expression",
-    "function": "function",
-    "datasource": "dataSource",
-    "querygroup": "queryGroup",
-}
-
 ENUM_VALUES: Mapping[str, tuple[str, ...]] = {
     "datatype": (
         "string",
@@ -268,21 +261,6 @@ def canonical_keyword(raw: str) -> str | None:
 def canonical_property(raw: str) -> str | None:
     """Return canonical property casing or ``None`` when unknown."""
     return PROPERTY_CANONICAL_CASING.get(raw.casefold())
-
-
-def canonical_ref_kind(raw: str) -> str | None:
-    """Return canonical ref kind or ``None`` when unknown."""
-    return REF_KINDS.get(raw.casefold())
-
-
-def ref_declaration_keywords(raw: str) -> frozenset[str]:
-    """Return declaration keywords a ref kind can point at."""
-    canonical = canonical_ref_kind(raw)
-    if canonical is None:
-        return frozenset({raw.casefold()})
-    if canonical.casefold() == "cultureinfo":
-        return frozenset({"culture", "cultureinfo"})
-    return frozenset({canonical.casefold()})
 
 
 def expression_language_for_property(key: str) -> ExpressionLanguage:

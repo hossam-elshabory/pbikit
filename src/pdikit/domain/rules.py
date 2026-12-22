@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from pdikit.domain.diagnostics import Diagnostic, order_diagnostics
+from pdikit.domain.diagnostics import DetailValue, Diagnostic, order_diagnostics
 from pdikit.domain.document import NodeKind
+from pdikit.domain.documents import ROOT_FILE_NAMES
 from pdikit.domain.filenames import is_safe_filename
-from pdikit.domain.values import QualifiedName, Severity, SourceRef, parse_qualified_name
+from pdikit.domain.refs import canonical_ref_kind, ref_declaration_keywords, ref_kind_display
+from pdikit.domain.values import (
+    DocumentId,
+    QualifiedName,
+    Severity,
+    SourceRef,
+    parse_qualified_name,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -18,17 +26,6 @@ if TYPE_CHECKING:
 
 __all__ = ["RULES", "Rule", "validate_snapshot"]
 
-_ROOT_FILE_NAMES = frozenset(
-    {
-        "database.tmdl",
-        "model.tmdl",
-        "relationships.tmdl",
-        "relationship.tmdl",
-        "expressions.tmdl",
-        "functions.tmdl",
-        "datasources.tmdl",
-    }
-)
 _FILE_BACKED_KEYWORDS = frozenset(
     {
         "table",
@@ -42,18 +39,17 @@ _FILE_BACKED_KEYWORDS = frozenset(
         "querygroup",
     }
 )
-_REF_KIND_DISPLAY = {
-    "table": "table",
-    "role": "role",
-    "perspective": "perspective",
-    "culture": "cultureInfo",
-    "cultureinfo": "cultureInfo",
-    "expression": "expression",
-    "function": "function",
-    "datasource": "dataSource",
-    "querygroup": "queryGroup",
-}
 _PROPERTY_NODE_KINDS = frozenset({NodeKind.PROPERTY, NodeKind.FLAG})
+_CROSS_DOCUMENT_RULE_IDS = frozenset(
+    {
+        "model.duplicate-child",
+        "model.missing-ref-target",
+        "relationship.missing-endpoint",
+        "column.missing-sort-target",
+        "model.dangling-ref",
+        "model.orphan-file",
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,7 +136,7 @@ def _iter_root_declarations(snapshot: Snapshot) -> Iterator[tuple[TmdlDocument, 
 
 def _iter_model_refs(snapshot: Snapshot) -> Iterator[TmdlNode]:
     for document in snapshot.documents:
-        if document.document_id.value != "model.tmdl":
+        if document.document_id.value.casefold() != "model.tmdl":
             continue
         for root in document.nodes:
             for node in root.walk():
@@ -152,13 +148,8 @@ def _ref_kind_key(raw: str) -> str:
     folded = raw.casefold()
     if folded in {"culture", "cultureinfo"}:
         return "cultureinfo"
-    return folded
-
-
-def _ref_declaration_keywords(raw: str) -> frozenset[str]:
-    if _ref_kind_key(raw) == "cultureinfo":
-        return frozenset({"culture", "cultureinfo"})
-    return frozenset({_ref_kind_key(raw)})
+    canonical = canonical_ref_kind(raw)
+    return canonical.casefold() if canonical is not None else folded
 
 
 def _ref_identity(node: TmdlNode) -> tuple[str, str] | None:
@@ -175,6 +166,7 @@ def _diagnostic(  # noqa: PLR0913 - each field maps to one stable diagnostic att
     hint: str,
     source: SourceRef | None = None,
     related: tuple[SourceRef, ...] = (),
+    details: tuple[tuple[str, DetailValue], ...] = (),
 ) -> Diagnostic:
     return Diagnostic(
         id=diagnostic_id,
@@ -182,7 +174,20 @@ def _diagnostic(  # noqa: PLR0913 - each field maps to one stable diagnostic att
         message=message,
         hint=hint,
         source=source,
+        details=details,
         related_sources=related,
+    )
+
+
+def _related_details(source: SourceRef) -> tuple[tuple[str, DetailValue], ...]:
+    return (
+        ("first_file", str(source.document)),
+        ("first_start_offset", source.start),
+        ("first_end_offset", source.end),
+        ("first_start_line", source.start_line),
+        ("first_start_column", source.start_column),
+        ("first_end_line", source.end_line),
+        ("first_end_column", source.end_column),
     )
 
 
@@ -212,6 +217,7 @@ def _check_duplicate_declaration(snapshot: Snapshot) -> tuple[Diagnostic, ...]:
                         ),
                         source=duplicate.node.span,
                         related=(first.node.span,),
+                        details=_related_details(first.node.span),
                     )
                 )
     return tuple(diagnostics)
@@ -219,8 +225,13 @@ def _check_duplicate_declaration(snapshot: Snapshot) -> tuple[Diagnostic, ...]:
 
 def _check_duplicate_child(snapshot: Snapshot) -> tuple[Diagnostic, ...]:
     diagnostics: list[Diagnostic] = []
-    for path_key, sites in _group_declarations(snapshot).items():
+    grouped = _group_declarations(snapshot)
+    for path_key, sites in grouped.items():
         if len(path_key) <= 1 or len(sites) <= 1:
+            continue
+        parent_sites = grouped.get(path_key[:-1], [])
+        parent_documents = [site.document.document_id.value for site in parent_sites]
+        if len(set(parent_documents)) != len(parent_documents):
             continue
         first = sites[0]
         parent_kind, parent_key = path_key[-2]
@@ -241,6 +252,7 @@ def _check_duplicate_child(snapshot: Snapshot) -> tuple[Diagnostic, ...]:
                 ),
                 source=duplicate.node.span,
                 related=(first.node.span,),
+                details=_related_details(first.node.span),
             )
             for duplicate in sites[1:]
         )
@@ -275,6 +287,7 @@ def _duplicate_property_diagnostics(
                     hint="Remove the duplicate property so each property appears once per object.",
                     source=child.span,
                     related=(existing.span,),
+                    details=_related_details(existing.span),
                 )
             )
     return diagnostics
@@ -323,6 +336,7 @@ def _duplicate_opaque_properties(node: TmdlNode) -> list[Diagnostic]:
                 hint="Remove the duplicate property so each property appears once per object.",
                 source=child.span,
                 related=(existing.span,),
+                details=_related_details(existing.span),
             )
         )
     return diagnostics
@@ -352,25 +366,20 @@ def _check_duplicate_ref(snapshot: Snapshot) -> tuple[Diagnostic, ...]:
                 hint="Remove the duplicate ref line; each object may be referenced once.",
                 source=ref_node.span,
                 related=(existing.span,),
+                details=_related_details(existing.span),
             )
         )
     return tuple(diagnostics)
 
 
-def _declaration_index(
-    snapshot: Snapshot,
-) -> list[tuple[TmdlDocument, TmdlNode]]:
-    return list(_iter_root_declarations(snapshot))
-
-
 def _check_dangling_ref(snapshot: Snapshot) -> tuple[Diagnostic, ...]:
     diagnostics: list[Diagnostic] = []
-    declarations = _declaration_index(snapshot)
+    declarations = list(_iter_root_declarations(snapshot))
     for ref_node in _iter_model_refs(snapshot):
         identity = _ref_identity(ref_node)
         if identity is None or ref_node.ref_kind is None or ref_node.ref_name is None:
             continue
-        keywords = _ref_declaration_keywords(ref_node.ref_kind)
+        keywords = ref_declaration_keywords(ref_node.ref_kind)
         target_name_key = identity[1]
         found = any(
             _kind(node) in keywords and _name_key(node) == target_name_key
@@ -397,7 +406,7 @@ def _is_referenced(ref_nodes: tuple[TmdlNode, ...], kind: str, name_key: str) ->
     for ref_node in ref_nodes:
         if ref_node.ref_kind is None or ref_node.ref_name is None:
             continue
-        if kind not in _ref_declaration_keywords(ref_node.ref_kind):
+        if kind not in ref_declaration_keywords(ref_node.ref_kind):
             continue
         if ref_node.ref_name.key == name_key:
             return True
@@ -408,14 +417,14 @@ def _check_orphan_file(snapshot: Snapshot) -> tuple[Diagnostic, ...]:
     diagnostics: list[Diagnostic] = []
     ref_nodes = tuple(_iter_model_refs(snapshot))
     for document, node in _iter_root_declarations(snapshot):
-        if document.document_id.value.casefold() in _ROOT_FILE_NAMES:
+        if document.document_id.value.casefold() in ROOT_FILE_NAMES:
             continue
         kind = _kind(node)
         if kind not in _FILE_BACKED_KEYWORDS or node.name is None:
             continue
         if _is_referenced(ref_nodes, kind, node.name.key):
             continue
-        ref_kind = _REF_KIND_DISPLAY.get(kind, kind)
+        ref_kind = ref_kind_display(kind)
         diagnostics.append(
             _diagnostic(
                 diagnostic_id="model.orphan-file",
@@ -435,7 +444,7 @@ def _check_orphan_file(snapshot: Snapshot) -> tuple[Diagnostic, ...]:
 
 
 def _check_ambiguous_relationship_file(snapshot: Snapshot) -> tuple[Diagnostic, ...]:
-    present = {document.document_id.value: document for document in snapshot.documents}
+    present = {document.document_id.value.casefold(): document for document in snapshot.documents}
     if "relationships.tmdl" not in present or "relationship.tmdl" not in present:
         return ()
     conflicting = present["relationship.tmdl"]
@@ -512,24 +521,15 @@ def _check_missing_ref_target(snapshot: Snapshot) -> tuple[Diagnostic, ...]:
             )
             continue
         raw = _property_value(prop)
-        if raw is None or raw.strip() == "":
-            diagnostics.append(
-                _diagnostic(
-                    diagnostic_id="model.missing-ref-target",
-                    severity=Severity.ERROR,
-                    message=f"Level '{level_name}' has invalid column reference '{raw or ''}'.",
-                    hint="Point the level at an existing column in its table.",
-                    source=prop.span,
-                )
-            )
-            continue
-        target = parse_qualified_name(raw, default_table=table_node.name)
+        target = (
+            parse_qualified_name(raw, default_table=table_node.name) if raw is not None else None
+        )
         if target is None:
             diagnostics.append(
                 _diagnostic(
                     diagnostic_id="model.missing-ref-target",
                     severity=Severity.ERROR,
-                    message=f"Level '{level_name}' has invalid column reference '{raw}'.",
+                    message=f"Level '{level_name}' has invalid column reference '{raw or ''}'.",
                     hint="Point the level at an existing column in its table.",
                     source=prop.span,
                 )
@@ -678,6 +678,7 @@ def _check_relationship_duplicate(snapshot: Snapshot) -> tuple[Diagnostic, ...]:
                 hint="Keep only one relationship for each ordered endpoint pair.",
                 source=node.span,
                 related=(existing.span,),
+                details=_related_details(existing.span),
             )
         )
     return tuple(diagnostics)
@@ -828,7 +829,22 @@ RULES: tuple[Rule, ...] = (
 )
 
 
-def validate_snapshot(snapshot: Snapshot) -> tuple[Diagnostic, ...]:
-    """Run every registered rule and return ordered, deduplicated diagnostics."""
-    collected = [diagnostic for rule in RULES for diagnostic in rule.check(snapshot)]
+def validate_snapshot(
+    snapshot: Snapshot,
+    *,
+    suppressed_documents: frozenset[DocumentId] = frozenset(),
+) -> tuple[Diagnostic, ...]:
+    """Run registered rules, stamping ids/severities, and return ordered diagnostics."""
+    collected: list[Diagnostic] = []
+    for rule in RULES:
+        if suppressed_documents and rule.id in _CROSS_DOCUMENT_RULE_IDS:
+            continue
+        for diagnostic in rule.check(snapshot):
+            if (
+                suppressed_documents
+                and diagnostic.source is not None
+                and diagnostic.source.document in suppressed_documents
+            ):
+                continue
+            collected.append(replace(diagnostic, id=rule.id, severity=rule.severity))
     return order_diagnostics(collected, snapshot.document_ids)

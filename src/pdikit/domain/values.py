@@ -22,6 +22,7 @@ _EMPTY_DOCUMENT_ID = "document id must not be empty"
 _RELATIVE_DOCUMENT_ID = "document id must be a relative POSIX path"
 _BAD_DOCUMENT_ID_SEGMENT = "document id must not contain empty, '.', or '..' segments"
 _EMPTY_NAME = "object name must not be empty"
+_QUALIFIED_SEGMENTS = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,7 +119,7 @@ def parse_qualified_name(
     cleaned = [segment.strip() for segment in segments]
     if any(segment == "" for segment in cleaned):
         return None
-    if len(cleaned) == 2:  # noqa: PLR2004 - a qualified name has exactly two segments
+    if len(cleaned) == _QUALIFIED_SEGMENTS:
         return QualifiedName(table=ObjectName(cleaned[0]), name=ObjectName(cleaned[1]))
     if len(cleaned) == 1 and default_table is not None:
         return QualifiedName(table=default_table, name=ObjectName(cleaned[0]))
