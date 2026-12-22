@@ -16,6 +16,7 @@ from pdikit.domain.dax import (
     DaxSourceLine,
     DaxSourceMap,
     DaxTableIndex,
+    DaxTokenKind,
 )
 from pdikit.domain.values import DocumentId, ObjectName, Severity, SourceRef
 from pdikit.ports.dax_analyzer import DaxRequest
@@ -72,6 +73,22 @@ def _model_index() -> DaxModelIndex:
             DaxTableIndex(
                 name=ObjectName("Sales 'Data"),
                 columns=(ObjectName("EscapedCol"),),
+            ),
+            DaxTableIndex(
+                name=ObjectName("Other"),
+                columns=(ObjectName("Quantity"),),
+            ),
+            DaxTableIndex(
+                name=ObjectName("Order"),
+                columns=(ObjectName("Amount"),),
+            ),
+            DaxTableIndex(
+                name=ObjectName("Year"),
+                columns=(ObjectName("Value"),),
+            ),
+            DaxTableIndex(
+                name=ObjectName("dt"),
+                columns=(ObjectName("D"),),
             ),
         ),
         measures=(
@@ -515,6 +532,94 @@ def test_unexpected_local_tokens_are_hard_errors_with_ascii_hint(
     assert diagnostic.severity is Severity.ERROR
     assert f"'{raw}'" in diagnostic.message
     assert "ASCII" in (diagnostic.hint or "")
+
+
+def test_analysis_exposes_lexed_tokens_with_mapped_sources() -> None:
+    result = _analyze('dt"2015-1-9T02:30:00" + 1.5')
+    kinds = [token.kind for token in result.tokens]
+    assert DaxTokenKind.DATE_LITERAL in kinds
+    assert DaxTokenKind.NUMBER in kinds
+    date_token = next(token for token in result.tokens if token.kind is DaxTokenKind.DATE_LITERAL)
+    assert date_token.value == "2015-1-9T02:30:00"
+    assert date_token.source.start == 0
+    assert date_token.source.end == len('dt"2015-1-9T02:30:00"')
+
+
+@pytest.mark.parametrize(
+    "expression",
+    ["SUM([])", "''", "SUM(''[x])", "Sales[]"],
+)
+def test_empty_names_emit_a_hard_unexpected_token_without_raising(
+    expression: str,
+) -> None:
+    result = _analyze(expression)
+    assert len(result.diagnostics) == 1
+    assert result.diagnostics[0].id == "dax.syntax.unexpected-token"
+    assert result.diagnostics[0].severity is Severity.ERROR
+
+
+def test_keyword_named_table_qualifiers_are_extracted_and_resolved() -> None:
+    result = _analyze("SUM(Order[Amount]) + SUM(BY[Amount])")
+    assert [diagnostic.id for diagnostic in result.diagnostics] == ["dax.reference.unknown-table"]
+    assert result.diagnostics[0].severity is Severity.ERROR
+    qualified = [
+        reference
+        for reference in result.references
+        if reference.kind is DaxReferenceKind.QUALIFIED_MEMBER
+    ]
+    assert [reference.table for reference in qualified if reference.table is not None] == [
+        ObjectName("Order"),
+        ObjectName("BY"),
+    ]
+
+
+def test_enum_named_tables_and_variables_resolve_before_enum_suppression() -> None:
+    result = _analyze("COUNTROWS(Year) + COUNTROWS(Month)")
+    assert [(diagnostic.id, diagnostic.severity) for diagnostic in result.diagnostics] == [
+        ("dax.reference.unknown-table", Severity.ERROR)
+    ]
+    result = _analyze("VAR Year = 1 RETURN Year")
+    assert result.diagnostics == ()
+    result = _analyze("VAR a = Year VAR Year = 1 RETURN a")
+    assert [diagnostic.id for diagnostic in result.diagnostics] == [
+        "dax.reference.use-before-declaration"
+    ]
+
+
+def test_table_argument_and_quoted_table_unknown_table_errors() -> None:
+    for expression in ("COUNTROWS(Missing)", "SUM('Missing'[Value])", "'Missing'"):
+        result = _analyze(expression)
+        assert [diagnostic.id for diagnostic in result.diagnostics] == [
+            "dax.reference.unknown-table"
+        ], expression
+        assert result.diagnostics[0].severity is Severity.ERROR
+
+
+def test_unqualified_ambiguity_considers_only_measures_and_current_table() -> None:
+    result = _analyze("[Ambig]", current_table=SALES)
+    assert [diagnostic.id for diagnostic in result.diagnostics] == [
+        "dax.reference.measure-vs-column-ambiguity"
+    ]
+    result = _analyze("SUM([Quantity])", current_table=SALES)
+    assert [diagnostic.id for diagnostic in result.diagnostics] == [
+        "dax.lint.unqualified-aggregator"
+    ]
+
+
+def test_dt_can_still_be_a_variable_or_quoted_table_identifier() -> None:
+    result = _analyze("VAR dt = 1 RETURN dt")
+    assert result.diagnostics == ()
+    result = _analyze("SUM(dt[D])")
+    assert result.diagnostics == ()
+
+
+def test_nested_variable_scopes_do_not_collide_with_outer_scope() -> None:
+    result = _analyze("VAR x = 1 RETURN SUMX(Sales, VAR x = Sales[Quantity] RETURN x)")
+    assert not [
+        diagnostic
+        for diagnostic in result.diagnostics
+        if diagnostic.id == "dax.reference.duplicate-variable"
+    ]
 
 
 def test_unknown_functions_are_never_rejected() -> None:

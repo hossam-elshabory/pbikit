@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from pdikit.domain.dax import is_effectively_empty_dax
 from pdikit.domain.diagnostics import DetailValue, Diagnostic, order_diagnostics
 from pdikit.domain.document import NodeKind
 from pdikit.domain.documents import ROOT_FILE_NAMES
@@ -772,7 +773,9 @@ def _check_measure_empty_expression(snapshot: Snapshot) -> tuple[Diagnostic, ...
     diagnostics: list[Diagnostic] = []
     for table in snapshot.tables:
         for measure in table.measures:
-            if measure.expression is not None and not measure.expression.is_empty:
+            if measure.expression is not None and not is_effectively_empty_dax(
+                measure.expression.value
+            ):
                 continue
             diagnostics.append(
                 _diagnostic(

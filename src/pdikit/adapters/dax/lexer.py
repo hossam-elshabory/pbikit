@@ -135,13 +135,7 @@ def _scan_number_or_identifier(text: str, index: int) -> LexedToken | LexError |
 def _scan_operator_or_punctuation(text: str, index: int) -> LexedToken | LexError | None:
     two = text[index : index + 2]
     if two == "=>":
-        return LexError(
-            diagnostic_id="dax.syntax.unexpected-token",
-            message="Unexpected token '=>'.",
-            hint="Use ASCII DAX syntax and remove or replace '=>'.",
-            start=index,
-            end=index + 2,
-        )
+        return _unexpected_error(text, index, index + 2)
     if two in _TWO_CHAR_OPERATORS:
         return LexedToken(DaxTokenKind.OPERATOR, two, two, index, index + 2)
     char = text[index]
@@ -153,13 +147,28 @@ def _scan_operator_or_punctuation(text: str, index: int) -> LexedToken | LexErro
 
 
 def _unexpected_token(text: str, index: int) -> LexError:
-    end = index + 2 if text[index : index + 2] in {"!=", "=>"} else index + 1
-    raw = text[index:end]
+    end = index + 2 if text.startswith("!=", index) else index + 1
+    return _unexpected_error(text, index, end)
+
+
+def _unexpected_error(text: str, start: int, end: int) -> LexError:
+    raw = text[start:end]
     return LexError(
         diagnostic_id="dax.syntax.unexpected-token",
         message=f"Unexpected token '{raw}'.",
         hint=f"Use ASCII DAX syntax and remove or replace '{raw}'.",
-        start=index,
+        start=start,
+        end=end,
+    )
+
+
+def _empty_name_error(text: str, start: int, end: int) -> LexError:
+    raw = text[start:end]
+    return LexError(
+        diagnostic_id="dax.syntax.unexpected-token",
+        message=f"Unexpected token '{raw}'.",
+        hint="Use ASCII DAX syntax and provide a non-empty name.",
+        start=start,
         end=end,
     )
 
@@ -255,6 +264,8 @@ def _scan_quoted_table(text: str, start: int) -> LexedToken | LexError:
                 index += 2
                 continue
             index += 1
+            if not value:
+                return _empty_name_error(text, start, index)
             return LexedToken(DaxTokenKind.TABLE, text[start:index], "".join(value), start, index)
         value.append(char)
         index += 1
@@ -281,6 +292,8 @@ def _scan_bracket(text: str, start: int) -> LexedToken | LexError:
                 index += 2
                 continue
             index += 1
+            if not value:
+                return _empty_name_error(text, start, index)
             return LexedToken(DaxTokenKind.BRACKET, text[start:index], "".join(value), start, index)
         value.append(char)
         index += 1
@@ -328,7 +341,7 @@ def _scan_identifier(text: str, start: int) -> LexedToken | LexError:
         while index < length and text[index] in _IDENTIFIER_CONTINUE:
             index += 1
     raw = text[start:index]
-    if raw.casefold() == "dt":
+    if raw.casefold() == "dt" and _dt_looks_like_malformed_literal(text, index):
         return LexError(
             diagnostic_id="dax.syntax.malformed-date-literal",
             message="Date literal 'dt' must be immediately followed by a double-quoted string.",
@@ -338,3 +351,10 @@ def _scan_identifier(text: str, start: int) -> LexedToken | LexError:
         )
     kind = DaxTokenKind.KEYWORD if raw.upper() in _KEYWORDS else DaxTokenKind.IDENTIFIER
     return LexedToken(kind, raw, raw, start, index)
+
+
+def _dt_looks_like_malformed_literal(text: str, index: int) -> bool:
+    cursor = index
+    while cursor < len(text) and (text[cursor] in _NEWLINES or text[cursor].isspace()):
+        cursor += 1
+    return cursor < len(text) and (text[cursor] == '"' or text[cursor] in _DIGITS)

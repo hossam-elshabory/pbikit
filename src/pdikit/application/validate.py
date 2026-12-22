@@ -5,7 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from pdikit.domain.dax import DaxAnalysis, build_model_index, build_source_map
+from pdikit.domain.dax import (
+    build_source_map,
+    build_validation_index,
+    iter_measure_analysis_targets,
+)
 from pdikit.domain.diagnostics import HARD_PARSER_DIAGNOSTIC_IDS, order_diagnostics
 from pdikit.domain.rules import validate_snapshot
 from pdikit.domain.values import Severity
@@ -49,28 +53,21 @@ def _analyze_measures(
     *,
     suppressed_documents: frozenset[DocumentId],
 ) -> tuple[Diagnostic, ...]:
-    documents = {document.document_id: document for document in loaded.documents}
-    index = build_model_index(loaded.snapshot, is_complete=not suppressed_documents)
+    index = build_validation_index(loaded.snapshot, suppressed_documents=suppressed_documents)
     collected: list[Diagnostic] = []
-    for table in loaded.snapshot.tables:
-        for measure in table.measures:
-            expression = measure.expression
-            if expression is None or expression.is_empty:
-                continue
-            if expression.raw_span.document in suppressed_documents:
-                continue
-            document = documents.get(expression.raw_span.document)
-            if document is None:
-                continue
-            analysis: DaxAnalysis = analyzer.analyze(
-                DaxRequest(
-                    expression=expression.value,
-                    index=index,
-                    current_table=table.name,
-                    source_map=build_source_map(document, expression),
-                )
+    for target in iter_measure_analysis_targets(
+        loaded.snapshot,
+        suppressed_documents=suppressed_documents,
+    ):
+        analysis = analyzer.analyze(
+            DaxRequest(
+                expression=target.expression.value,
+                index=index,
+                current_table=target.current_table,
+                source_map=build_source_map(target.document, target.expression),
             )
-            collected.extend(analysis.diagnostics)
+        )
+        collected.extend(analysis.diagnostics)
     return tuple(collected)
 
 
@@ -80,7 +77,7 @@ def validate_model(
     cwd: Path,
     store: ModelStore,
     locate_model: LocateModel,
-    analyzer: DaxAnalyzer | None = None,
+    analyzer: DaxAnalyzer,
 ) -> ModelValidation:
     """Resolve, load, and validate a model without writing to disk."""
     location = locate_model(model_path, cwd)
@@ -90,10 +87,10 @@ def validate_model(
         loaded.snapshot,
         suppressed_documents=suppressed_documents,
     )
-    dax_diagnostics = (
-        _analyze_measures(loaded, analyzer, suppressed_documents=suppressed_documents)
-        if analyzer is not None
-        else ()
+    dax_diagnostics = _analyze_measures(
+        loaded,
+        analyzer,
+        suppressed_documents=suppressed_documents,
     )
     diagnostics = order_diagnostics(
         (*loaded.diagnostics, *rule_diagnostics, *dax_diagnostics),

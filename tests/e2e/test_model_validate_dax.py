@@ -170,6 +170,62 @@ VALID_PERFORMANCE_EXPRESSIONS = (
 )
 
 
+def test_comment_only_existing_measure_stays_a_tmdl_warning(tmp_path: Path) -> None:
+    model = _write_model(
+        tmp_path / "CommentOnly.SemanticModel",
+        "model CommentOnly\n\nref table T\n",
+        {
+            "tables/T.tmdl": (
+                "table T\n\tcolumn A\n\t\tdataType: int64\n\n\tmeasure Todo = /* TODO */\n"
+            )
+        },
+    )
+    result = _invoke("--model", str(model), "--json")
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["ok"] is True
+    assert [item["id"] for item in payload["warnings"]] == ["measure.empty-expression"]
+    assert payload["data"] == {"valid": True, "error_count": 0, "warning_count": 1}
+
+
+def test_valid_inline_indented_and_fenced_measures_validate_without_hard_errors(
+    tmp_path: Path,
+) -> None:
+    model = _write_model(
+        tmp_path / "ValidForms.SemanticModel",
+        "model ValidForms\n\nref table T\n",
+        {
+            "tables/T.tmdl": (
+                "table T\n"
+                "\tcolumn A\n"
+                "\t\tdataType: int64\n"
+                "\tcolumn B\n"
+                "\t\tdataType: int64\n"
+                "\n"
+                "\tmeasure Inline = SUM(T[A])\n"
+                "\n"
+                "\tmeasure Indented =\n"
+                "\t\t\tVAR total = SUM(T[A])\n"
+                "\t\t\tRETURN DIVIDE(total, COUNTROWS(T))\n"
+                "\n"
+                "\tmeasure Fenced = ```\n"
+                "\t\t-- comment inside valid fenced expression\n"
+                "\t\tSUMX(\n"
+                "\t\t\tT,\n"
+                "\t\t\tT[A] * T[B]\n"
+                "\t\t)\n"
+                "\t\t```\n"
+            )
+        },
+    )
+    result = _invoke("--model", str(model), "--json")
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["ok"] is True
+    assert payload["error"] is None
+    assert payload["data"] == {"valid": True, "error_count": 0, "warning_count": 0}
+
+
 def test_generated_500_measure_corpus_validates_under_generous_time_guard(
     tmp_path: Path,
 ) -> None:
@@ -202,4 +258,4 @@ def test_generated_500_measure_corpus_validates_under_generous_time_guard(
     elapsed = time.perf_counter() - started
     assert validation.errors == ()
     assert sum(1 for diagnostic in validation.warnings if diagnostic.id.startswith("dax.")) == 0
-    assert elapsed < 5.0, f"500-measure validation took {elapsed:.3f}s"
+    assert elapsed < 2.0, f"500-measure validation took {elapsed:.3f}s"

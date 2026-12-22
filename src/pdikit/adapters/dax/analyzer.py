@@ -25,10 +25,6 @@ if TYPE_CHECKING:
 __all__ = ["LocalDaxAnalyzer"]
 
 _TRIVIA = frozenset({DaxTokenKind.WHITESPACE, DaxTokenKind.COMMENT})
-_QUERY_KEYWORDS = frozenset(
-    {"EVALUATE", "DEFINE", "ORDER", "BY", "START", "AT", "MEASURE", "TABLE", "COLUMN"}
-)
-_CONTROL_KEYWORDS = frozenset({"VAR", "RETURN", "TRUE", "FALSE", "BLANK", "IN", "NOT"})
 _ENUM_ARGUMENTS = frozenset(
     {
         "DAY",
@@ -252,8 +248,10 @@ class _ExpressionState:
         self.matches = _match_delimiters(tokens)
         self.calls = _extract_calls(tokens, self.matches)
         self.calls_by_name_idx = {call.name_idx: call for call in self.calls}
-        self.var_decls = _extract_variables(tokens, self.depths)
+        self.var_decls = _extract_variables(tokens)
         self.var_decl_name_indices = {decl.name_idx for decl in self.var_decls}
+        self.references: list[DaxReference] = []
+        self.findings: list[_Finding] = []
 
     def structural_finding(self) -> _Finding | None:
         delimiter = self._delimiter_finding()
@@ -305,6 +303,12 @@ class _ExpressionState:
         for position, index in enumerate(top):
             token = self.tokens[index]
             keyword = token.raw.upper() if token.kind is DaxTokenKind.KEYWORD else ""
+            if (
+                keyword in {"VAR", "RETURN"}
+                and index + 1 < len(self.tokens)
+                and self.tokens[index + 1].kind is DaxTokenKind.BRACKET
+            ):
+                continue
             if keyword == "RETURN":
                 finding = self._return_finding(token, state)
             elif keyword == "VAR":
@@ -391,49 +395,111 @@ class _ExpressionState:
         return None
 
     def analyze_references_and_lint(self) -> tuple[tuple[DaxReference, ...], list[_Finding]]:
-        findings: list[_Finding] = []
-        references: list[DaxReference] = []
         consumed: set[int] = set(self.var_decl_name_indices)
         consumed.update(call.name_idx for call in self.calls)
         table_arg_indices = self._table_argument_indices()
         for index, token in enumerate(self.tokens):
             if index in consumed:
                 continue
-            if token.kind is DaxTokenKind.BRACKET:
-                self._unqualified_member(index, token, references, findings)
-                continue
-            if token.kind is DaxTokenKind.TABLE:
-                if _is_followed_by_bracket(self.tokens, index):
-                    consumed.add(index + 1)
-                    self._qualified_member(
-                        index, token, self.tokens[index + 1], references, findings
-                    )
-                else:
-                    self._quoted_table(index, token, references, findings)
-                continue
-            if token.kind is DaxTokenKind.IDENTIFIER:
-                if _is_followed_by_bracket(self.tokens, index):
-                    consumed.add(index + 1)
-                    self._qualified_member(
-                        index, token, self.tokens[index + 1], references, findings
-                    )
-                    continue
-                if _is_followed_by_call(self.tokens, index):
-                    continue
-                self._bare_identifier(
-                    index,
-                    token,
-                    table_arg_indices,
-                    references,
-                    findings,
-                )
-        references.extend(self._call_references())
-        references.extend(self._variable_declaration_references())
-        self._lint(findings)
+            self._visit_token(index, token, consumed, table_arg_indices)
+        self.references.extend(self._call_references())
+        self.references.extend(self._variable_declaration_references())
+        self._lint(self.findings)
         ordered_refs = tuple(
-            sorted(references, key=lambda item: (item.start, item.end, item.kind.value, item.raw))
+            sorted(
+                self.references,
+                key=lambda item: (item.start, item.end, item.kind.value, item.raw),
+            )
         )
-        return ordered_refs, findings
+        return ordered_refs, self.findings
+
+    def _visit_token(
+        self,
+        index: int,
+        token: LexedToken,
+        consumed: set[int],
+        table_arg_indices: frozenset[int],
+    ) -> None:
+        if token.kind is DaxTokenKind.BRACKET:
+            self._unqualified_member(token, self.references, self.findings)
+        elif token.kind is DaxTokenKind.TABLE:
+            self._visit_table(index, token, consumed)
+        elif token.kind is DaxTokenKind.KEYWORD:
+            self._visit_keyword(index, token, consumed, table_arg_indices)
+        elif token.kind is DaxTokenKind.IDENTIFIER:
+            self._visit_identifier(index, token, consumed, table_arg_indices)
+
+    def _visit_table(
+        self,
+        index: int,
+        token: LexedToken,
+        consumed: set[int],
+    ) -> None:
+        if _is_followed_by_bracket(self.tokens, index):
+            consumed.add(index + 1)
+            self._qualified_member(
+                index,
+                token,
+                self.tokens[index + 1],
+                self.references,
+                self.findings,
+            )
+        else:
+            self._quoted_table(token, self.references, self.findings)
+
+    def _visit_keyword(
+        self,
+        index: int,
+        token: LexedToken,
+        consumed: set[int],
+        table_arg_indices: frozenset[int],
+    ) -> None:
+        if _is_followed_by_bracket(self.tokens, index):
+            consumed.add(index + 1)
+            self._qualified_member(
+                index,
+                token,
+                self.tokens[index + 1],
+                self.references,
+                self.findings,
+            )
+            return
+        is_table_name = self.index.table(ObjectName(token.raw, raw=token.raw)) is not None
+        if index in table_arg_indices or is_table_name:
+            self._bare_identifier(
+                index,
+                token,
+                table_arg_indices,
+                self.references,
+                self.findings,
+            )
+
+    def _visit_identifier(
+        self,
+        index: int,
+        token: LexedToken,
+        consumed: set[int],
+        table_arg_indices: frozenset[int],
+    ) -> None:
+        if _is_followed_by_bracket(self.tokens, index):
+            consumed.add(index + 1)
+            self._qualified_member(
+                index,
+                token,
+                self.tokens[index + 1],
+                self.references,
+                self.findings,
+            )
+            return
+        if _is_followed_by_call(self.tokens, index):
+            return
+        self._bare_identifier(
+            index,
+            token,
+            table_arg_indices,
+            self.references,
+            self.findings,
+        )
 
     def _table_argument_indices(self) -> frozenset[int]:
         indices: set[int] = set()
@@ -449,12 +515,10 @@ class _ExpressionState:
 
     def _quoted_table(
         self,
-        index: int,
         token: LexedToken,
         references: list[DaxReference],
         findings: list[_Finding],
     ) -> None:
-        del index
         table_name = ObjectName(token.value, raw=token.raw)
         references.append(
             DaxReference(
@@ -597,12 +661,10 @@ class _ExpressionState:
 
     def _unqualified_member(
         self,
-        index: int,
         token: LexedToken,
         references: list[DaxReference],
         findings: list[_Finding],
     ) -> None:
-        del index
         member = ObjectName(token.value, raw=token.raw)
         references.append(
             DaxReference(
@@ -617,7 +679,6 @@ class _ExpressionState:
         measures = self.index.measures_named(member)
         current_table = self.index.table(self.request.current_table)
         current_column = current_table.column(member) if current_table is not None else None
-        all_columns = self.index.columns_named(member)
         if not measures and current_column is None:
             findings.append(
                 _Finding(
@@ -638,7 +699,11 @@ class _ExpressionState:
             return
         candidates = (
             *[f"measure {measure.value}" for measure in measures],
-            *[f"{table.value}[{column.value}]" for table, column in all_columns],
+            *(
+                [f"{current_table.name.value}[{current_column.value}]"]
+                if current_column is not None and current_table is not None
+                else []
+            ),
         )
         if len(candidates) > 1:
             findings.append(
@@ -655,8 +720,6 @@ class _ExpressionState:
         references: list[DaxReference],
         findings: list[_Finding],
     ) -> None:
-        if token.raw.upper() in _ENUM_ARGUMENTS:
-            return
         name_key = token.value.casefold()
         declarations = self._matching_variable_declarations(index, name_key)
         visible = [decl for decl in declarations if decl.var_idx < index]
@@ -716,6 +779,8 @@ class _ExpressionState:
                         end=token.end,
                     )
                 )
+            return
+        if token.raw.upper() in _ENUM_ARGUMENTS:
             return
         findings.append(
             _Finding(
@@ -913,19 +978,16 @@ class _ExpressionState:
         )
 
     def _calculate_filter_findings(self, findings: list[_Finding]) -> None:
-        emitted: set[int] = set()
+        open_calculate = 0
+        stack: list[tuple[int, bool]] = []
         for call in self.calls:
-            if call.name_key.upper() not in _CALCULATE_FUNCTIONS:
-                continue
-            for inner in self.calls:
-                if inner.name_key.upper() != "FILTER":
-                    continue
-                if not (call.lparen_idx < inner.name_idx < call.rparen_idx):
-                    continue
-                if inner.name_idx in emitted:
-                    continue
-                emitted.add(inner.name_idx)
-                token = self.tokens[inner.name_idx]
+            while stack and stack[-1][0] < call.name_idx:
+                _, was_calculate = stack.pop()
+                if was_calculate:
+                    open_calculate -= 1
+            upper = call.name_key.upper()
+            if upper == "FILTER" and open_calculate > 0:
+                token = self.tokens[call.name_idx]
                 findings.append(
                     _Finding(
                         diagnostic_id="dax.lint.calculate-filter-table",
@@ -939,6 +1001,10 @@ class _ExpressionState:
                         end=token.end,
                     )
                 )
+            is_calculate = upper in _CALCULATE_FUNCTIONS
+            if is_calculate:
+                open_calculate += 1
+            stack.append((call.rparen_idx, is_calculate))
 
     def _iterator_filter_findings(self, findings: list[_Finding]) -> None:
         emitted: set[int] = set()
@@ -947,18 +1013,14 @@ class _ExpressionState:
             if upper not in _ITERATORS or not call.args:
                 continue
             first = call.args[0]
-            filter_call = next(
-                (
-                    inner
-                    for inner in self.calls
-                    if inner.name_key.upper() == "FILTER"
-                    and inner.name_idx == first.token_start
-                    and inner.lparen_idx == first.token_start + 1
-                    and inner.rparen_idx == first.token_end - 1
-                ),
-                None,
-            )
-            if filter_call is None or filter_call.name_idx in emitted:
+            filter_call = self.calls_by_name_idx.get(first.token_start)
+            if (
+                filter_call is None
+                or filter_call.name_key.upper() != "FILTER"
+                or filter_call.lparen_idx != first.token_start + 1
+                or filter_call.rparen_idx != first.token_end - 1
+                or filter_call.name_idx in emitted
+            ):
                 continue
             emitted.add(filter_call.name_idx)
             token = self.tokens[filter_call.name_idx]
@@ -1138,8 +1200,9 @@ def _make_arg(tokens: list[LexedToken], start_index: int, end_index: int) -> _Ar
     )
 
 
-def _extract_variables(tokens: list[LexedToken], depths: list[int]) -> tuple[_VarDecl, ...]:
-    del depths
+def _extract_variables(
+    tokens: list[LexedToken],
+) -> tuple[_VarDecl, ...]:
     declarations: list[_VarDecl] = []
     for index, token in enumerate(tokens):
         if token.kind is not DaxTokenKind.KEYWORD or token.raw.upper() != "VAR":

@@ -1,0 +1,2 @@
+// valid: comparison, concatenation, and logical operators
+Sales[Quantity] >= 1 && Sales[Quantity] <= 2 || Sales[Quantity] <> 3

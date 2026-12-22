@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING
@@ -16,7 +17,9 @@ if TYPE_CHECKING:
 
 __all__ = [
     "DaxAnalysis",
+    "DaxAnalysisTarget",
     "DaxArgument",
+    "DaxIndexCompleteness",
     "DaxModelIndex",
     "DaxReference",
     "DaxReferenceKind",
@@ -27,6 +30,9 @@ __all__ = [
     "DaxTokenKind",
     "build_model_index",
     "build_source_map",
+    "build_validation_index",
+    "is_effectively_empty_dax",
+    "iter_measure_analysis_targets",
 ]
 
 
@@ -105,13 +111,25 @@ class DaxTableIndex:
         return next((column for column in self.columns if column.key == key), None)
 
 
+class DaxIndexCompleteness(StrEnum):
+    """Whether a model index covers all loaded documents without parse failures."""
+
+    COMPLETE = "complete"
+    PARTIAL = "partial"
+
+
 @dataclass(frozen=True, slots=True)
 class DaxModelIndex:
     """The read-only reference index derived from a model snapshot."""
 
     tables: tuple[DaxTableIndex, ...]
     measures: tuple[ObjectName, ...]
-    is_complete: bool = True
+    completeness: DaxIndexCompleteness = DaxIndexCompleteness.COMPLETE
+
+    @property
+    def is_complete(self) -> bool:
+        """Return whether the index can drive hard unknown-table/member errors."""
+        return self.completeness is DaxIndexCompleteness.COMPLETE
 
     def table(self, name: ObjectName) -> DaxTableIndex | None:
         """Return the matching table case-insensitively, if present."""
@@ -146,6 +164,15 @@ class DaxSourceLine:
 
 
 @dataclass(frozen=True, slots=True)
+class DaxAnalysisTarget:
+    """One existing measure expression paired with its document and table."""
+
+    document: TmdlDocument
+    expression: Expression
+    current_table: ObjectName
+
+
+@dataclass(frozen=True, slots=True)
 class DaxSourceMap:
     """Maps expression-local offsets to absolute TMDL source references."""
 
@@ -158,13 +185,19 @@ class DaxSourceMap:
         if not self.lines:
             return self.fallback.start_line, self.fallback.start_column, self.fallback.start
         clamped = max(0, min(offset, self.value_length))
-        for line in self.lines:
-            if line.value_start <= clamped <= line.value_end:
-                delta = clamped - line.value_start
-                return line.line, line.column + delta, line.source_start + delta
-        last = self.lines[-1]
-        delta = clamped - last.value_start
-        return last.line, last.column + delta, last.source_start + delta
+        index = (
+            bisect_right(
+                self.lines,
+                clamped,
+                key=lambda line: line.value_start,
+            )
+            - 1
+        )
+        line = self.lines[max(0, index)]
+        if clamped > line.value_end and index + 1 < len(self.lines):
+            line = self.lines[index + 1]
+        delta = clamped - line.value_start
+        return line.line, line.column + delta, line.source_start + delta
 
     def span(self, start: int, end: int) -> SourceRef:
         """Map a half-open local span to an absolute TMDL ``SourceRef``."""
@@ -193,7 +226,11 @@ class DaxAnalysis:
     diagnostics: tuple[Diagnostic, ...] = ()
 
 
-def build_model_index(snapshot: Snapshot, *, is_complete: bool = True) -> DaxModelIndex:
+def build_model_index(
+    snapshot: Snapshot,
+    *,
+    completeness: DaxIndexCompleteness = DaxIndexCompleteness.COMPLETE,
+) -> DaxModelIndex:
     """Build the read-only DAX reference index from a snapshot."""
     tables = tuple(
         DaxTableIndex(
@@ -203,7 +240,69 @@ def build_model_index(snapshot: Snapshot, *, is_complete: bool = True) -> DaxMod
         for table in snapshot.tables
     )
     measures = tuple(measure.name for table in snapshot.tables for measure in table.measures)
-    return DaxModelIndex(tables=tables, measures=measures, is_complete=is_complete)
+    return DaxModelIndex(tables=tables, measures=measures, completeness=completeness)
+
+
+def is_effectively_empty_dax(text: str) -> bool:
+    """Return whether DAX text contains only whitespace and closed comments."""
+    index = 0
+    length = len(text)
+    while index < length:
+        char = text[index]
+        if char.isspace():
+            index += 1
+            continue
+        if text.startswith("//", index) or text.startswith("--", index):
+            index += 2
+            while index < length and text[index] not in "\r\n\u0085\u2028\u2029":
+                index += 1
+            continue
+        if text.startswith("/*", index):
+            close = text.find("*/", index + 2)
+            if close < 0:
+                return False
+            index = close + 2
+            continue
+        return False
+    return True
+
+
+def iter_measure_analysis_targets(
+    snapshot: Snapshot,
+    *,
+    suppressed_documents: frozenset[DocumentId] = frozenset(),
+) -> tuple[DaxAnalysisTarget, ...]:
+    """Select existing non-empty measure expressions eligible for DAX analysis."""
+    documents = {document.document_id: document for document in snapshot.documents}
+    targets: list[DaxAnalysisTarget] = []
+    for table in snapshot.tables:
+        for measure in table.measures:
+            expression = measure.expression
+            if expression is None or is_effectively_empty_dax(expression.value):
+                continue
+            if expression.raw_span.document in suppressed_documents:
+                continue
+            document = documents[expression.raw_span.document]
+            targets.append(
+                DaxAnalysisTarget(
+                    document=document,
+                    expression=expression,
+                    current_table=table.name,
+                )
+            )
+    return tuple(targets)
+
+
+def build_validation_index(
+    snapshot: Snapshot,
+    *,
+    suppressed_documents: frozenset[DocumentId] = frozenset(),
+) -> DaxModelIndex:
+    """Build the validation index, marking the model partial when syntax failed."""
+    completeness = (
+        DaxIndexCompleteness.PARTIAL if suppressed_documents else DaxIndexCompleteness.COMPLETE
+    )
+    return build_model_index(snapshot, completeness=completeness)
 
 
 def build_source_map(document: TmdlDocument, expression: Expression) -> DaxSourceMap:
