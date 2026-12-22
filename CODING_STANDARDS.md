@@ -21,6 +21,55 @@ Related documents:
 - Add abstractions only for a current requirement. Avoid speculative backend parameters, capability flags, generic repositories, DI containers, event buses, config frameworks, telemetry, and extra command groups for deferred work.
 - Keep exact public boundaries typed. Do not use `Any`, `cast()` to silence uncertainty, or blanket type-ignore comments at domain, application, port, or public CLI boundaries.
 
+## Python style and quality
+
+Tooling enforces formatting, import order, most lint rules, and type checking. Review the design and judgement choices below.
+
+### Modules and functions
+
+- Give each module one clear responsibility and a small, deep interface; keep implementation details behind private helpers.
+- Prefer short functions with a single purpose and guard clauses over deep nesting.
+- Name functions as verbs or verb phrases, classes as nouns, and booleans as predicates (`is_`, `has_`, `can_`). Use the domain vocabulary from `GLOSSARY.md`; abbreviate only standard terms such as `tmdl` and `dax`.
+- Keep functions pure when they do not need I/O. Push filesystem, clock, stdout/stderr, and logging side effects to adapters and the CLI boundary.
+- Prefer composition and plain functions; use a class when it groups state with behavior or implements a port. Avoid inheritance hierarchies and mixins.
+- Mark internal helpers private with a leading underscore. Use `__all__` at public package boundaries when it clarifies the import surface.
+
+### Types and data modeling
+
+- Annotate every module, class, and function boundary with precise types. Prefer domain types, enums, `Literal`, and frozen dataclasses over primitives and raw dictionaries.
+- Model structured data with frozen dataclasses or enums; reserve `dict` for JSON payload boundaries and lookup tables. Enforce local invariants in constructors so invalid values cannot exist.
+- Prefer a small parameter object or dataclass when arguments clump together. Avoid boolean flag parameters that select modes; use separate functions or explicit mode types.
+- Return new values instead of mutating inputs; use tuples for immutable collections in domain entities.
+- Use `Protocol` for the two ports and true structural seams. Define concrete classes in adapters or application code instead of abstract base classes.
+
+### Error handling
+
+- Raise specific typed errors for exceptional conditions and include enough context to act on. Chain exceptions with `raise ... from` and preserve the original cause for debugging.
+- Use exceptions for boundary or unexpected failures, not normal control flow. Model-content problems such as bad TMDL/DAX, missing targets, or validation failures become `Diagnostic` values or typed domain results.
+- Validate inputs at the boundary and fail closed with an actionable hint. Keep user-facing messages stable and free of absolute paths and internals.
+- Catch only expected, specific exceptions. Let unexpected exceptions reach the top-level CLI boundary that maps them to `internal.unexpected-error`; never catch and print inside library code.
+
+### I/O, state, and determinism
+
+- Keep the domain free of I/O, environment access, clocks, randomness, and process state. Pass needed context explicitly or resolve it in adapters and application code.
+- Use `pathlib.Path`, explicit `encoding="utf-8"`, context managers, and `newline=""` where exact file text matters. Keep filesystem mutation inside the atomic store/commit adapter.
+- Avoid module-level mutable state and global caches; pass explicit values through call chains. Keep process-wide state out: no `os.chdir`, home-directory state, network calls, or telemetry.
+- Preserve deterministic ordering in every output, diagnostic list, change plan, and file traversal. Sort by explicit keys rather than relying on dictionary or set iteration order or locale.
+- Keep library code free of printing. Route results through the renderer and diagnostics/logs through the logger so stdout stays for results and stderr for diagnostics and logs.
+- Handle large model files with linear scans and safe slicing. Avoid quadratic string building, repeated re-parsing, and unbounded recursion on user input.
+
+### Security
+
+- Treat model text and paths as untrusted input. Never `eval`, `exec`, `pickle`, or load YAML with an unsafe loader; use `yaml.safe_load` at the frontmatter boundary.
+- Reject unsafe filenames and traversal attempts rather than sanitizing them. Never shell out with model or user text. Keep v1 network-free.
+- Never log or emit secrets, environment values, full TMDL contents, raw DAX expressions, or absolute paths.
+
+### Comments, docstrings, and compatibility
+
+- Write docstrings on public modules, classes, and functions where the contract is not obvious from the name and annotations. Describe inputs, outputs, invariants, and side effects rather than implementation steps.
+- Use comments to explain why a non-obvious choice exists, such as format preservation, ordering, or fail-closed behavior. Delete comments that restate the code, commented-out code, and stale TODOs.
+- Target Python 3.14+ syntax and the five locked runtime dependencies. Use the standard library first and add packages only through an explicit decision. Keep parsers hand-written; do not add generated parser files.
+
 ## Lossless TMDL and edit safety
 
 - Treat edit safety as the first priority: never corrupt or silently normalize a user's model.
@@ -72,6 +121,7 @@ Related documents:
 
 Follow `CONTRIBUTING.md` for test layout and commands. In review, check these judgement points:
 
+- Name tests as behaviour statements in domain language (for example, `test_measure_add_rejects_missing_table`) and keep one behaviour per test.
 - Test behaviour through public interfaces and agreed seams. Reject tests that mock internal collaborators, assert private helpers, or recompute expected values the same way the code does.
 - Use real adapters, real filesystem, and `tmp_path` copies in end-to-end tests. Never write into `tests/fixtures/`.
 - Keep fixtures as plain data with expectations in parametrized Python tables. Keep goldens hand-authored and reviewed, with no update-on-failure mechanism.
