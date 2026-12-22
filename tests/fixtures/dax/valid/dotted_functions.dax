@@ -1,0 +1,2 @@
+// valid: dotted and unknown functions
+STDEV.P(Sales[Quantity]) + NORM.S.DIST(1, TRUE) + FUTURE.NEWFUNC(1)

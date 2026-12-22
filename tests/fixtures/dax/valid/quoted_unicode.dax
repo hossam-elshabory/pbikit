@@ -1,0 +1,2 @@
+// valid: quoted Unicode table and bracket names
+COUNTROWS('Ventes Éclair') + SUM('Ventes Éclair'[Montant])

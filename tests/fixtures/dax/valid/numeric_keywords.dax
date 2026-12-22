@@ -1,0 +1,2 @@
+// valid: conservative numeric forms and keyword calls
+IF(TRUE() && NOT FALSE(), 1. + .5 + 1e3 + 1e-3, BLANK())

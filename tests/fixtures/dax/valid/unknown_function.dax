@@ -1,0 +1,2 @@
+// valid: unknown/new function is accepted
+NEWFUNCTION(1, Sales[Quantity])

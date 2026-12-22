@@ -1,0 +1,2 @@
+// valid: query keywords are tokenized but not validated
+EVALUATE Sales

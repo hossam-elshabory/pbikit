@@ -1,0 +1,2 @@
+// valid: strict equality, IN, unary operators, table constructor
+IF(Sales[Quantity] == 1 && NOT (Sales[NetPrice] IN { 1, 2 }), { {1, 2}, {-3, 4} }, 1)

@@ -1,0 +1,2 @@
+// valid: non-zero-padded official date literal
+dt"2015-1-9T02:30:00"

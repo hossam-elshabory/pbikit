@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import click
 
+from pdikit.adapters.dax import LocalDaxAnalyzer
 from pdikit.adapters.tmdl.discovery import discover_model
 from pdikit.adapters.tmdl.store import LocalModelStore
 from pdikit.application.validate import validate_model
@@ -56,6 +57,7 @@ def _validate(model_path: Path | None, *, json_output: bool) -> None:
         cwd=Path.cwd(),
         store=LocalModelStore(),
         locate_model=discover_model,
+        analyzer=LocalDaxAnalyzer(),
     )
     warning_models = to_contract_diagnostics(validation.warnings)
     if validation.errors:

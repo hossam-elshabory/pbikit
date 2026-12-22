@@ -1,0 +1,2 @@
+// valid: doubled quote in quoted table
+SUM('Sales ''Data'[EscapedCol])

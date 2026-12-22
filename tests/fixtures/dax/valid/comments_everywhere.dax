@@ -1,0 +1,4 @@
+// valid: comments in every position
+SUM /* a */ ( // line
+ Sales[Quantity] -- trailing
+)

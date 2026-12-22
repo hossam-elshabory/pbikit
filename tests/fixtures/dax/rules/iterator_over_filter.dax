@@ -1,0 +1,1 @@
+SUMX(FILTER(Sales, Sales[Quantity] > 0), Sales[NetPrice])

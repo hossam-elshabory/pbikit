@@ -1,0 +1,5 @@
+// valid: multiline nested calls and comments
+DIVIDE(
+  SUM(Sales[Quantity]) /* numerator */,
+  COUNTROWS(Sales) // denominator
+)

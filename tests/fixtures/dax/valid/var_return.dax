@@ -1,0 +1,4 @@
+// valid: top-level VAR and RETURN
+VAR total = SUM(Sales[Quantity])
+VAR rate = 2
+RETURN total / rate

@@ -1,0 +1,2 @@
+// valid: string escapes with doubled quotes and literal backslash
+"Say ""hi"" \n" & "plain"
