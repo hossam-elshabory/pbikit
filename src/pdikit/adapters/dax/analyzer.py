@@ -18,6 +18,8 @@ from pdikit.domain.diagnostics import Diagnostic
 from pdikit.domain.values import ObjectName, Severity
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from pdikit.domain.dax import DaxModelIndex, DaxSourceMap
     from pdikit.domain.values import SourceRef
     from pdikit.ports.dax_analyzer import DaxRequest
@@ -25,6 +27,10 @@ if TYPE_CHECKING:
 __all__ = ["LocalDaxAnalyzer"]
 
 _TRIVIA = frozenset({DaxTokenKind.WHITESPACE, DaxTokenKind.COMMENT})
+_CALLABLE_KEYWORDS = frozenset({"TRUE", "FALSE", "BLANK"})
+_QUALIFIER_KEYWORDS = frozenset(
+    {"EVALUATE", "DEFINE", "ORDER", "BY", "START", "AT", "MEASURE", "TABLE", "COLUMN"}
+)
 _ENUM_ARGUMENTS = frozenset(
     {
         "DAY",
@@ -118,6 +124,17 @@ class _Arg:
     end: int
 
 
+@dataclass(slots=True)
+class _CallFrame:
+    name_raw: str
+    name_key: str
+    name_idx: int
+    lparen_idx: int
+    arg_start: int
+    brace_depth: int
+    args: list[_Arg]
+
+
 @dataclass(frozen=True, slots=True)
 class _Call:
     name_raw: str
@@ -202,7 +219,7 @@ class LocalDaxAnalyzer:
         )
 
 
-def _map_tokens(tokens: tuple[LexedToken, ...], source_map: DaxSourceMap) -> tuple[DaxToken, ...]:
+def _map_tokens(tokens: Sequence[LexedToken], source_map: DaxSourceMap) -> tuple[DaxToken, ...]:
     return tuple(
         DaxToken(
             kind=token.kind,
@@ -240,16 +257,19 @@ def _map_finding(finding: _Finding, source_map: DaxSourceMap) -> Diagnostic:
 class _ExpressionState:
     """Precomputed token structure and reference/lint analysis for one expression."""
 
-    def __init__(self, tokens: list[LexedToken], request: DaxRequest) -> None:
+    def __init__(self, tokens: Sequence[LexedToken], request: DaxRequest) -> None:
         self.tokens = tokens
         self.request = request
         self.index: DaxModelIndex = request.index
-        self.depths, self.paths = _depths_and_paths(tokens)
-        self.matches = _match_delimiters(tokens)
-        self.calls = _extract_calls(tokens, self.matches)
+        self.depths, self.paths, self.path_tin, self.path_tout = _depths_and_paths(tokens)
+        self.calls = _extract_calls(tokens)
         self.calls_by_name_idx = {call.name_idx: call for call in self.calls}
         self.var_decls = _extract_variables(tokens)
         self.var_decl_name_indices = {decl.name_idx for decl in self.var_decls}
+        self.var_decls_by_name: dict[str, tuple[_VarDecl, ...]] = {}
+        for declaration in self.var_decls:
+            existing = self.var_decls_by_name.get(declaration.name_key, ())
+            self.var_decls_by_name[declaration.name_key] = (*existing, declaration)
         self.references: list[DaxReference] = []
         self.findings: list[_Finding] = []
 
@@ -304,9 +324,10 @@ class _ExpressionState:
             token = self.tokens[index]
             keyword = token.raw.upper() if token.kind is DaxTokenKind.KEYWORD else ""
             if (
-                keyword in {"VAR", "RETURN"}
+                keyword == "VAR"
                 and index + 1 < len(self.tokens)
                 and self.tokens[index + 1].kind is DaxTokenKind.BRACKET
+                and token.end == self.tokens[index + 1].start
             ):
                 continue
             if keyword == "RETURN":
@@ -454,7 +475,7 @@ class _ExpressionState:
         consumed: set[int],
         table_arg_indices: frozenset[int],
     ) -> None:
-        if _is_followed_by_bracket(self.tokens, index):
+        if token.raw.upper() in _QUALIFIER_KEYWORDS and _is_followed_by_bracket(self.tokens, index):
             consumed.add(index + 1)
             self._qualified_member(
                 index,
@@ -569,23 +590,37 @@ class _ExpressionState:
             qualifier_index,
             qualifier.value.casefold(),
         )
-        if variable_decls:
-            findings.append(
-                _Finding(
-                    diagnostic_id="dax.reference.invalid-variable-column-ref",
-                    severity=Severity.WARNING,
-                    message=(
-                        f"Table variable '{qualifier.value}' cannot be referenced "
-                        "with column syntax."
-                    ),
-                    hint=(
-                        f"Reference columns inside the table expression instead of "
-                        f"'{qualifier.raw}{bracket.raw}'."
-                    ),
-                    start=qualifier.start,
-                    end=bracket.end,
+        visible_decls = [decl for decl in variable_decls if decl.var_idx < qualifier_index]
+        later_decls = [decl for decl in variable_decls if decl.var_idx > qualifier_index]
+        if visible_decls or later_decls:
+            if visible_decls:
+                findings.append(
+                    _Finding(
+                        diagnostic_id="dax.reference.invalid-variable-column-ref",
+                        severity=Severity.WARNING,
+                        message=(
+                            f"Table variable '{qualifier.value}' cannot be referenced "
+                            "with column syntax."
+                        ),
+                        hint=(
+                            f"Reference columns inside the table expression instead of "
+                            f"'{qualifier.raw}{bracket.raw}'."
+                        ),
+                        start=qualifier.start,
+                        end=bracket.end,
+                    )
                 )
-            )
+            else:
+                findings.append(
+                    _Finding(
+                        diagnostic_id="dax.reference.use-before-declaration",
+                        severity=Severity.WARNING,
+                        message=f"Variable '{qualifier.value}' is used before it is declared.",
+                        hint="Declare the variable before referencing it.",
+                        start=qualifier.start,
+                        end=qualifier.end,
+                    )
+                )
             return
         table = self.index.table(table_name)
         if table is None:
@@ -797,15 +832,12 @@ class _ExpressionState:
         )
 
     def _matching_variable_declarations(self, index: int, name_key: str) -> list[_VarDecl]:
-        path = self.paths[index]
+        ref_node = self.paths[index]
+        ref_tin = self.path_tin[ref_node]
         matches: list[_VarDecl] = []
-        for decl in self.var_decls:
-            if decl.name_key != name_key:
-                continue
-            decl_path = self.paths[decl.var_idx]
-            if len(decl_path) > len(path):
-                continue
-            if path[: len(decl_path)] == decl_path:
+        for decl in self.var_decls_by_name.get(name_key, ()):
+            decl_node = self.paths[decl.var_idx]
+            if self.path_tin[decl_node] <= ref_tin <= self.path_tout[decl_node]:
                 matches.append(decl)
         return matches
 
@@ -930,7 +962,7 @@ class _ExpressionState:
         self._iterator_filter_findings(findings)
 
     def _duplicate_variable_findings(self, findings: list[_Finding]) -> None:
-        seen: dict[tuple[tuple[int, ...], str], _VarDecl] = {}
+        seen: dict[tuple[int, str], _VarDecl] = {}
         for decl in self.var_decls:
             path = self.paths[decl.var_idx]
             key = (path, decl.name_key)
@@ -1084,11 +1116,11 @@ def _variable_ref(token: LexedToken, source: SourceRef) -> DaxReference:
     )
 
 
-def _is_followed_by_bracket(tokens: list[LexedToken], index: int) -> bool:
+def _is_followed_by_bracket(tokens: Sequence[LexedToken], index: int) -> bool:
     return index + 1 < len(tokens) and tokens[index + 1].kind is DaxTokenKind.BRACKET
 
 
-def _is_followed_by_call(tokens: list[LexedToken], index: int) -> bool:
+def _is_followed_by_call(tokens: Sequence[LexedToken], index: int) -> bool:
     return (
         index + 1 < len(tokens)
         and tokens[index + 1].kind is DaxTokenKind.PUNCTUATION
@@ -1100,95 +1132,158 @@ def _is_year_literal(raw: str) -> bool:
     return len(raw) == _YEAR_LITERAL_LENGTH and raw.isdigit() and raw[:2] in {"19", "20"}
 
 
-def _depths_and_paths(tokens: list[LexedToken]) -> tuple[list[int], list[tuple[int, ...]]]:
+def _depths_and_paths(
+    tokens: Sequence[LexedToken],
+) -> tuple[list[int], list[int], list[int], list[int]]:
     depths: list[int] = []
-    paths: list[tuple[int, ...]] = []
+    paths: list[int] = []
+    parents = [-1, 0]
+    children: list[list[int]] = [[1], []]
+    next_node = 2
     depth = 0
-    path = [0]
-    next_segment = 1
+    path = [1]
     for token in tokens:
         raw = token.raw
         if raw in {")", "}"} and depth > 0:
             depth -= 1
             path.pop()
             depths.append(depth)
-            paths.append(tuple(path))
+            paths.append(path[depth])
             continue
+        current = path[depth]
         depths.append(depth)
-        paths.append(tuple(path))
+        paths.append(current)
         if raw in {"(", "{"}:
+            node = next_node
+            next_node += 1
+            parents.append(current)
+            children.append([])
+            children[current].append(node)
             depth += 1
-            path.append(next_segment)
-            next_segment += 1
+            path.append(node)
         elif raw == "," and depth < len(path):
-            path[depth] = next_segment
-            next_segment += 1
-    return depths, paths
-
-
-def _match_delimiters(tokens: list[LexedToken]) -> dict[int, int]:
-    stack: list[int] = []
-    matches: dict[int, int] = {}
-    for index, token in enumerate(tokens):
-        if token.raw in {"(", "{"}:
-            stack.append(index)
-        elif token.raw in {")", "}"} and stack:
-            opening = stack.pop()
-            matches[opening] = index
-            matches[index] = opening
-    return matches
-
-
-def _extract_calls(tokens: list[LexedToken], matches: dict[int, int]) -> tuple[_Call, ...]:
-    calls: list[_Call] = []
-    for index, token in enumerate(tokens):
-        if token.kind not in {DaxTokenKind.IDENTIFIER, DaxTokenKind.KEYWORD}:
+            parent = path[depth - 1] if depth > 0 else 0
+            node = next_node
+            next_node += 1
+            parents.append(parent)
+            children.append([])
+            children[parent].append(node)
+            path[depth] = node
+    node_count = len(parents)
+    tin = [0] * node_count
+    tout = [0] * node_count
+    timer = 0
+    stack = [(0, False)]
+    while stack:
+        node, exiting = stack.pop()
+        if exiting:
+            tout[node] = timer - 1
             continue
-        if not _is_followed_by_call(tokens, index):
-            continue
-        lparen = index + 1
-        rparen = matches.get(lparen)
-        if rparen is None:
-            continue
-        args = _split_arguments(tokens, lparen, rparen)
-        calls.append(
+        tin[node] = timer
+        timer += 1
+        stack.append((node, True))
+        stack.extend((child, False) for child in reversed(children[node]))
+    return depths, paths, tin, tout
+
+
+def _extract_calls(tokens: Sequence[LexedToken]) -> tuple[_Call, ...]:
+    return _CallExtractor(tokens).extract()
+
+
+class _CallExtractor:
+    """Single-pass collector for function calls and balanced argument spans."""
+
+    __slots__ = ("_brace_depth", "_call_names", "_calls", "_frames", "_paren_stack", "_tokens")
+
+    def __init__(self, tokens: Sequence[LexedToken]) -> None:
+        self._tokens = tokens
+        self._call_names = _collect_call_names(tokens)
+        self._calls: list[_Call] = []
+        self._paren_stack: list[int] = []
+        self._frames: dict[int, _CallFrame] = {}
+        self._brace_depth = 0
+
+    def extract(self) -> tuple[_Call, ...]:
+        for index, token in enumerate(self._tokens):
+            self._observe(index, token)
+        return tuple(sorted(self._calls, key=lambda call: call.name_idx))
+
+    def _observe(self, index: int, token: LexedToken) -> None:
+        raw = token.raw
+        if raw == "(":
+            self._open_paren(index)
+        elif raw == "{":
+            self._brace_depth += 1
+        elif raw == "}":
+            self._brace_depth = max(0, self._brace_depth - 1)
+        elif raw == ",":
+            self._split_argument(index)
+        elif raw == ")":
+            self._close_paren(index)
+
+    def _open_paren(self, index: int) -> None:
+        self._paren_stack.append(index)
+        name_info = self._call_names.get(index)
+        if name_info is None:
+            return
+        name_idx, name_token = name_info
+        self._frames[index] = _CallFrame(
+            name_raw=name_token.raw,
+            name_key=name_token.value.casefold(),
+            name_idx=name_idx,
+            lparen_idx=index,
+            arg_start=index + 1,
+            brace_depth=self._brace_depth,
+            args=[],
+        )
+
+    def _split_argument(self, index: int) -> None:
+        if not self._paren_stack:
+            return
+        frame = self._frames.get(self._paren_stack[-1])
+        if frame is None or self._brace_depth != frame.brace_depth:
+            return
+        frame.args.append(_make_arg(self._tokens, frame.arg_start, index))
+        frame.arg_start = index + 1
+
+    def _close_paren(self, index: int) -> None:
+        if not self._paren_stack:
+            return
+        top = self._paren_stack.pop()
+        frame = self._frames.pop(top, None)
+        if frame is None:
+            return
+        if not frame.args and frame.arg_start == index:
+            args: tuple[_Arg, ...] = ()
+        else:
+            frame.args.append(_make_arg(self._tokens, frame.arg_start, index))
+            args = tuple(frame.args)
+        self._calls.append(
             _Call(
-                name_raw=token.raw,
-                name_key=token.value.casefold(),
-                name_idx=index,
-                lparen_idx=lparen,
-                rparen_idx=rparen,
+                name_raw=frame.name_raw,
+                name_key=frame.name_key,
+                name_idx=frame.name_idx,
+                lparen_idx=frame.lparen_idx,
+                rparen_idx=index,
                 args=args,
             )
         )
-    return tuple(calls)
 
 
-def _split_arguments(tokens: list[LexedToken], lparen: int, rparen: int) -> tuple[_Arg, ...]:
-    if rparen == lparen + 1:
-        return ()
-    args: list[_Arg] = []
-    start = lparen + 1
-    paren_depth = 0
-    brace_depth = 0
-    for index in range(lparen + 1, rparen):
-        raw = tokens[index].raw
-        if raw == "(":
-            paren_depth += 1
-        elif raw == ")":
-            paren_depth -= 1
-        elif raw == "{":
-            brace_depth += 1
-        elif raw == "}":
-            brace_depth -= 1
-        elif raw == "," and paren_depth == 0 and brace_depth == 0:
-            args.append(_make_arg(tokens, start, index))
-            start = index + 1
-    args.append(_make_arg(tokens, start, rparen))
-    return tuple(args)
+def _collect_call_names(tokens: Sequence[LexedToken]) -> dict[int, tuple[int, LexedToken]]:
+    call_names: dict[int, tuple[int, LexedToken]] = {}
+    for index, token in enumerate(tokens):
+        if not _is_followed_by_call(tokens, index):
+            continue
+        is_callable = token.kind is DaxTokenKind.IDENTIFIER or (
+            token.kind is DaxTokenKind.KEYWORD and token.raw.upper() in _CALLABLE_KEYWORDS
+        )
+        if is_callable:
+            call_names[index + 1] = (index, token)
+    return call_names
 
 
-def _make_arg(tokens: list[LexedToken], start_index: int, end_index: int) -> _Arg:
+def _make_arg(tokens: Sequence[LexedToken], start_index: int, end_index: int) -> _Arg:
     if start_index >= end_index:
         anchor = tokens[start_index - 1].end if start_index > 0 else 0
         return _Arg(token_start=start_index, token_end=end_index, start=anchor, end=anchor)
@@ -1201,7 +1296,7 @@ def _make_arg(tokens: list[LexedToken], start_index: int, end_index: int) -> _Ar
 
 
 def _extract_variables(
-    tokens: list[LexedToken],
+    tokens: Sequence[LexedToken],
 ) -> tuple[_VarDecl, ...]:
     declarations: list[_VarDecl] = []
     for index, token in enumerate(tokens):

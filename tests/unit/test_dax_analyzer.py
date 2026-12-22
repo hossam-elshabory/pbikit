@@ -622,6 +622,57 @@ def test_nested_variable_scopes_do_not_collide_with_outer_scope() -> None:
     ]
 
 
+def test_return_and_not_followed_by_bracket_are_not_keyword_qualifiers() -> None:
+    result = _analyze("VAR x = 1 RETURN [Total Sales]", current_table=SALES)
+    assert result.diagnostics == ()
+    result = _analyze("NOT [Missing]", current_table=SALES)
+    assert [diagnostic.id for diagnostic in result.diagnostics] == [
+        "dax.reference.unknown-member-unqualified"
+    ]
+    assert all(diagnostic.severity is Severity.WARNING for diagnostic in result.diagnostics)
+    result = _analyze("NOT (Sales[Quantity] == 1)", current_table=SALES)
+    assert not [
+        diagnostic for diagnostic in result.diagnostics if diagnostic.severity is Severity.ERROR
+    ]
+    assert all(
+        not (reference.kind is DaxReferenceKind.CALL and reference.name == ObjectName("NOT"))
+        for reference in result.references
+    )
+
+
+def test_qualified_variable_reference_before_declaration_reports_use_before() -> None:
+    result = _analyze("VAR a = t[Col] VAR t = Sales RETURN a", current_table=SALES)
+    assert [diagnostic.id for diagnostic in result.diagnostics] == [
+        "dax.reference.use-before-declaration"
+    ]
+    assert result.diagnostics[0].severity is Severity.WARNING
+
+
+def test_adjacent_var_bracket_is_not_a_malformed_var_declaration() -> None:
+    result = _analyze("VAR[Quantity]", current_table=SALES)
+    assert not [
+        diagnostic for diagnostic in result.diagnostics if diagnostic.severity is Severity.ERROR
+    ]
+
+
+def test_deeply_nested_calls_are_analyzed_without_recursion_or_error() -> None:
+    expression = "SUM(" * 300 + "Sales[Quantity]" + ")" * 300
+    result = _analyze(expression)
+    assert not [
+        diagnostic for diagnostic in result.diagnostics if diagnostic.severity is Severity.ERROR
+    ]
+    assert (
+        len(
+            [
+                reference
+                for reference in result.references
+                if reference.kind is DaxReferenceKind.CALL
+            ]
+        )
+        == 300
+    )
+
+
 def test_unknown_functions_are_never_rejected() -> None:
     result = _analyze("FUTURE.FUNCTIONNAME(1, Sales[Quantity]) + UNKNOWNFUNC()")
     assert not [

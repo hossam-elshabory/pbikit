@@ -258,4 +258,4 @@ def test_generated_500_measure_corpus_validates_under_generous_time_guard(
     elapsed = time.perf_counter() - started
     assert validation.errors == ()
     assert sum(1 for diagnostic in validation.warnings if diagnostic.id.startswith("dax.")) == 0
-    assert elapsed < 2.0, f"500-measure validation took {elapsed:.3f}s"
+    assert elapsed < 1.5, f"500-measure validation took {elapsed:.3f}s"

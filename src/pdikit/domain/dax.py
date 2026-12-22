@@ -141,16 +141,6 @@ class DaxModelIndex:
         key = name.key
         return tuple(measure for measure in self.measures if measure.key == key)
 
-    def columns_named(self, name: ObjectName) -> tuple[tuple[ObjectName, ObjectName], ...]:
-        """Return ``(table, column)`` candidates matching ``name`` case-insensitively."""
-        key = name.key
-        return tuple(
-            (table.name, column)
-            for table in self.tables
-            for column in table.columns
-            if column.key == key
-        )
-
 
 @dataclass(frozen=True, slots=True)
 class DaxSourceLine:

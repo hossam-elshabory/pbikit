@@ -1,0 +1,3 @@
+// valid: RETURN unqualified measure reference
+VAR x = 1
+RETURN [Total Sales]
