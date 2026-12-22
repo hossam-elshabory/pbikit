@@ -23,6 +23,10 @@ Install the git hooks with `uv run pre-commit install --hook-type pre-commit --h
   subject. There is no commit-msg hook or per-branch commit linter.
 - `ci.yml` runs a `pr-title` check for the PR title.
 
+## Coding standards
+
+Reviewers check changes against `CODING_STANDARDS.md` alongside this file, `GLOSSARY.md`, and the ADRs in `docs/adr/`.
+
 ## Test policy
 
 - Tests live in `tests/{unit,contract,e2e}` and exercise public interfaces.
