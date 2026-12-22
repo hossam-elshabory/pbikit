@@ -1,0 +1,6 @@
+table T
+
+	isHidden
+
+	column A
+		dataType: string

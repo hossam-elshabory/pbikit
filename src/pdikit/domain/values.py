@@ -15,6 +15,7 @@ __all__ = [
     "QualifiedName",
     "Severity",
     "SourceRef",
+    "parse_qualified_name",
 ]
 
 _EMPTY_DOCUMENT_ID = "document id must not be empty"
@@ -82,6 +83,46 @@ class QualifiedName:
     @override
     def __str__(self) -> str:
         return f"{self.table.value}.{self.name.value}"
+
+
+def parse_qualified_name(
+    text: str,
+    *,
+    default_table: ObjectName | None = None,
+) -> QualifiedName | None:
+    """Parse a possibly quoted ``Table.Column`` reference."""
+    segments: list[str] = []
+    current: list[str] = []
+    index = 0
+    in_quote = False
+    while index < len(text):
+        char = text[index]
+        if char == "'":
+            if in_quote and index + 1 < len(text) and text[index + 1] == "'":
+                current.append("'")
+                index += 2
+                continue
+            in_quote = not in_quote
+            index += 1
+            continue
+        if char == "." and not in_quote:
+            segments.append("".join(current))
+            current = []
+            index += 1
+            continue
+        current.append(char)
+        index += 1
+    if in_quote:
+        return None
+    segments.append("".join(current))
+    cleaned = [segment.strip() for segment in segments]
+    if any(segment == "" for segment in cleaned):
+        return None
+    if len(cleaned) == 2:  # noqa: PLR2004 - a qualified name has exactly two segments
+        return QualifiedName(table=ObjectName(cleaned[0]), name=ObjectName(cleaned[1]))
+    if len(cleaned) == 1 and default_table is not None:
+        return QualifiedName(table=default_table, name=ObjectName(cleaned[0]))
+    return None
 
 
 @dataclass(frozen=True, slots=True)

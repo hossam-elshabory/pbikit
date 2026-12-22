@@ -1,0 +1,4 @@
+model RelationshipDuplicate
+
+ref table T
+ref table U

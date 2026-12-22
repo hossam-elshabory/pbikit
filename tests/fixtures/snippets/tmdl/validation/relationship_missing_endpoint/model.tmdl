@@ -1,0 +1,4 @@
+model RelationshipMissingEndpoint
+
+ref table T
+ref table U

@@ -1,0 +1,8 @@
+table T
+
+	column A
+		dataType: string
+
+	hierarchy H
+		level L
+			column: Missing

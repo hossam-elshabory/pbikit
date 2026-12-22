@@ -7,6 +7,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from pdikit.domain.document import TmdlDocument
     from pdikit.domain.values import DocumentId, Expression, ObjectName, QualifiedName, SourceRef
 
 __all__ = [
@@ -148,6 +149,7 @@ class Snapshot:
     relationships: tuple[Relationship, ...] = ()
     read_only_objects: tuple[ReadOnlyObject, ...] = ()
     document_ids: tuple[DocumentId, ...] = ()
+    documents: tuple[TmdlDocument, ...] = ()
 
     def table(self, name: ObjectName) -> Table | None:
         """Return the table matching ``name`` case-insensitively."""

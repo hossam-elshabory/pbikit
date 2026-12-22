@@ -1,0 +1,5 @@
+// tolerant-legacy: unknown enum value preserved
+table T
+	column A
+		dataType: string
+		summarizeBy: median

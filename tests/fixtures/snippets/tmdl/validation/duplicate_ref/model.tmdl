@@ -1,0 +1,4 @@
+model DuplicateRef
+
+ref table T
+ref table T

@@ -1,0 +1,3 @@
+model DuplicateProperty
+
+ref table T

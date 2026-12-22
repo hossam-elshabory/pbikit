@@ -1,0 +1,5 @@
+table T
+
+	column A
+		dataType: string
+		dataType: int64

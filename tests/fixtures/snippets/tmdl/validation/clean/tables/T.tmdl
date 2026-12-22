@@ -1,0 +1,6 @@
+table T
+
+	column A
+		dataType: string
+
+	measure Total = SUM(T[A])

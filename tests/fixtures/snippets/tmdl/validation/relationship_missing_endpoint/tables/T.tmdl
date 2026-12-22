@@ -1,0 +1,7 @@
+table T
+
+	column A
+		dataType: string
+
+	column B
+		dataType: string

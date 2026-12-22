@@ -9,6 +9,7 @@ from pdikit.adapters.tmdl.snapshot_builder import build_snapshot
 from pdikit.adapters.tmdl.syntax import ref_declaration_keywords
 from pdikit.domain.diagnostics import Diagnostic, order_diagnostics
 from pdikit.domain.document import NodeKind
+from pdikit.domain.filenames import is_safe_filename
 from pdikit.domain.values import DocumentId, Severity
 from pdikit.errors import PdikitError
 from pdikit.ports.model_store import LoadedModel, ModelLocation
@@ -117,6 +118,8 @@ def _definition_documents(definition_dir: Path) -> tuple[Path, ...]:
 
 
 def _safe_document_id(relative: str) -> DocumentId | None:
+    if not all(is_safe_filename(part) for part in relative.split("/")):
+        return None
     try:
         return DocumentId(relative)
     except ValueError:

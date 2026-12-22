@@ -1,0 +1,3 @@
+model DuplicatePropertyPartial
+
+ref table T

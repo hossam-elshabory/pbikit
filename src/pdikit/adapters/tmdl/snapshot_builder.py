@@ -20,7 +20,7 @@ from pdikit.domain.values import (
     DocumentId,
     Expression,
     ObjectName,
-    QualifiedName,
+    parse_qualified_name,
 )
 
 if TYPE_CHECKING:
@@ -31,7 +31,6 @@ if TYPE_CHECKING:
 
 __all__ = ["build_snapshot", "parse_qualified_name"]
 
-_QUALIFIED_SEGMENTS = 2
 _READ_ONLY_NESTED_KINDS = frozenset(
     {ReadOnlyKind.HIERARCHY, ReadOnlyKind.LEVEL, ReadOnlyKind.PARTITION}
 )
@@ -60,46 +59,6 @@ class _TableAccumulator:
     column_keys: set[str] = field(default_factory=set)
     measures: list[Measure] = field(default_factory=list)
     measure_keys: set[str] = field(default_factory=set)
-
-
-def parse_qualified_name(
-    text: str,
-    *,
-    default_table: ObjectName | None = None,
-) -> QualifiedName | None:
-    """Parse a possibly quoted ``Table.Column`` reference."""
-    segments: list[str] = []
-    current: list[str] = []
-    index = 0
-    in_quote = False
-    while index < len(text):
-        char = text[index]
-        if char == "'":
-            if in_quote and index + 1 < len(text) and text[index + 1] == "'":
-                current.append("'")
-                index += 2
-                continue
-            in_quote = not in_quote
-            index += 1
-            continue
-        if char == "." and not in_quote:
-            segments.append("".join(current))
-            current = []
-            index += 1
-            continue
-        current.append(char)
-        index += 1
-    if in_quote:
-        return None
-    segments.append("".join(current))
-    cleaned = [segment.strip() for segment in segments]
-    if any(segment == "" for segment in cleaned):
-        return None
-    if len(cleaned) == _QUALIFIED_SEGMENTS:
-        return QualifiedName(table=ObjectName(cleaned[0]), name=ObjectName(cleaned[1]))
-    if len(cleaned) == 1 and default_table is not None:
-        return QualifiedName(table=default_table, name=ObjectName(cleaned[0]))
-    return None
 
 
 def _description(node: TmdlNode) -> str | None:
@@ -309,6 +268,7 @@ class _SnapshotBuilder:
             relationships=tuple(self._relationships),
             read_only_objects=tuple(self._read_only),
             document_ids=tuple(document.document_id for document in document_tuple),
+            documents=document_tuple,
         )
 
     def _apply_root(self, node: TmdlNode, document_id: DocumentId) -> None:
