@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "command": "measure list",
+  "ok": true,
+  "data": {
+    "table": "Sales",
+    "measures": [
+      {
+        "name": "Total Sales",
+        "expression": "SUM(Sales[Amount])"
+      }
+    ]
+  },
+  "warnings": [],
+  "error": null
+}

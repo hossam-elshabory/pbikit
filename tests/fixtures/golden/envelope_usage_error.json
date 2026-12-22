@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "command": null,
+  "ok": false,
+  "data": null,
+  "warnings": [],
+  "error": {
+    "code": "cli.usage.unknown-command",
+    "message": "No such command 'nope'.",
+    "hint": "Run 'pdikit --help' to see available commands.",
+    "details": null,
+    "location": null
+  }
+}

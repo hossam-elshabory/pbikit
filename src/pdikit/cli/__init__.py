@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import click
 
 from pdikit import __version__
-from pdikit.cli.base import PdikitCommand, PdikitGroup
-from pdikit.logging import LOG_LEVEL_NAMES, configure_logging
+from pdikit.cli.base import PdikitCommand, PdikitGroup, json_requested
+from pdikit.errors import PdikitError
+from pdikit.logging import (
+    LOG_LEVEL_NAMES,
+    LoggingConfigError,
+    configure_logging,
+    resolve_logging_options,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -29,6 +36,13 @@ def _not_implemented(**_params: object) -> None:
 
 def _exit_with_help_if_no_subcommand(ctx: Context) -> None:
     if ctx.invoked_subcommand is None:
+        if json_requested(ctx):
+            code = "cli.usage.no-command"
+            raise PdikitError(
+                code,
+                "No command was provided.",
+                hint="Run 'pdikit --help' to see available commands.",
+            )
         click.echo(ctx.get_help())
         ctx.exit(2)
 
@@ -100,26 +114,38 @@ def _placeholder_group(name: str, help_text: str) -> click.Group:
 @click.option(
     "--log-level",
     type=click.Choice(LOG_LEVEL_NAMES, case_sensitive=False),
-    default="warning",
-    show_default=True,
-    envvar="PDIKIT_LOG_LEVEL",
-    help="Minimum log level for stderr logs.",
+    default=None,
+    help="Minimum log level for stderr logs (env: PDIKIT_LOG_LEVEL; default: warning).",
 )
 @click.option(
     "--log-json",
     is_flag=True,
-    default=False,
-    envvar="PDIKIT_LOG_JSON",
-    help="Emit one JSON object per line on stderr.",
+    default=None,
+    help="Emit one JSON object per line on stderr (env: PDIKIT_LOG_JSON).",
 )
 @click.option("--json", "json_output", is_flag=True, hidden=True)
 @click.version_option(version=__version__, prog_name="pdikit", message="%(prog)s %(version)s")
 @click.pass_context
-def cli(ctx: Context, *, log_level: str, log_json: bool, json_output: bool) -> None:
+def cli(
+    ctx: Context,
+    *,
+    log_level: str | None,
+    log_json: bool | None,
+    json_output: bool,
+) -> None:
     """Run the pdikit command-line interface."""
     # Accepted at root only so `--help --json` still prints human help.
     del json_output
-    configure_logging(log_level, json_output=log_json)
+    try:
+        logging_options = resolve_logging_options(
+            log_level,
+            cli_json=log_json,
+            environ=os.environ,
+        )
+    except LoggingConfigError as exc:
+        code = "config.invalid-value"
+        raise PdikitError(code, str(exc), hint=exc.hint) from exc
+    configure_logging(logging_options.level, json_output=logging_options.json_output)
     _exit_with_help_if_no_subcommand(ctx)
 
 

@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "command": "measure add",
+  "ok": false,
+  "data": null,
+  "warnings": [],
+  "error": {
+    "code": "internal.unexpected-error",
+    "message": "An unexpected internal error occurred.",
+    "hint": "Re-run with --log-level debug to inspect stderr logs.",
+    "details": null,
+    "location": null
+  }
+}
