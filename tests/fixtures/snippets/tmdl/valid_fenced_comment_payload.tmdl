@@ -1,0 +1,8 @@
+// valid: fenced body keeps comments and declaration-looking text verbatim
+table T
+	measure Commented = ```
+		-- inside fenced expression
+		// also inside
+		VAR x = 1
+		RETURN x
+		```

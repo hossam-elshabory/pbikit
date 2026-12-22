@@ -1,0 +1,4 @@
+// malformed: unclosed double-quoted property value (expect tmdl.syntax.unclosed-quote)
+table T
+	column A
+		formatString: "unterminated

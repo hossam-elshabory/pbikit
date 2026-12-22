@@ -1,0 +1,7 @@
+role StoreRole
+	modelPermission: read
+
+	tablePermission Sales = Sales[SalesKey] IN {"1","2","4"}
+
+	member 'user1@company.com'
+	member 'group@domain.com' = group

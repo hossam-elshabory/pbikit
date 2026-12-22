@@ -1,0 +1,14 @@
+// valid: annotations, extended properties, and nested flag blocks
+table T
+	annotation PBI_FormatHint = {"isDateTimeCustom":true}
+	extendedProperty GroupingMetadata =
+			{
+			  "version": 0
+			}
+	column A
+		dataType: string
+model Model
+	culture: en-US
+	dataAccessOptions
+		legacyRedirects
+		returnErrorValuesAsNull

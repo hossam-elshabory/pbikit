@@ -1,0 +1,4 @@
+// malformed: expression header with no body (expect tmdl.syntax.unclosed-expression)
+table T
+	measure Broken =
+	column A

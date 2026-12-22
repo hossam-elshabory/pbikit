@@ -1,0 +1,6 @@
+// valid: attached description blocks at multiple levels
+/// Fact table for sales transactions
+/// Second description line
+table Sales
+	/// Year-to-date revenue
+	measure 'Revenue YTD' = TOTALYTD([Total Revenue], 'Calendar'[Date])

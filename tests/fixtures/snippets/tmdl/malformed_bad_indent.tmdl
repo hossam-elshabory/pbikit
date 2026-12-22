@@ -1,0 +1,4 @@
+// malformed: missing parent level indentation (expect tmdl.syntax.bad-indent)
+table T
+		column A
+			dataType: int64

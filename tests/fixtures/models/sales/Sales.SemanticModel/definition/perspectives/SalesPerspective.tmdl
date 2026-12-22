@@ -1,0 +1,4 @@
+perspective SalesPerspective
+	perspectiveTable Sales
+		perspectiveMeasure 'Total Sales'
+		perspectiveColumn Quantity

@@ -1,0 +1,5 @@
+// valid: consistent spaces indentation
+table Sales
+  column Quantity
+    dataType: int64
+  measure Total = SUM(Sales[Quantity])

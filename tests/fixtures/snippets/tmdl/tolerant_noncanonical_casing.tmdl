@@ -1,0 +1,6 @@
+// tolerant-legacy: non-canonical keyword, property, and enum casing
+Table T
+	Column A
+		DataType: Int64
+		IsHidden
+		SummarizeBy: None

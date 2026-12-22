@@ -1,0 +1,19 @@
+// valid: inline, indented multiline, and fenced expressions
+table T
+	measure Inline = SUM(T[Amount])
+	measure Indented =
+			SUM(
+				T[Amount]
+			)
+	measure Fenced =
+			```
+			SUM(T[Amount])
+
+			```
+	partition P = m
+		mode: import
+		source =
+				let
+					Source = Sql.Database("srv", "db")
+				in
+					Source

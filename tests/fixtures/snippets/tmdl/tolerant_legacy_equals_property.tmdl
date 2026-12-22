@@ -1,0 +1,4 @@
+// tolerant-legacy: ordinary property with = delimiter
+table T
+	column A
+		formatString = #,0.00

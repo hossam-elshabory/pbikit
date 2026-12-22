@@ -1,0 +1,17 @@
+table Product
+
+	column ProductKey
+		dataType: int64
+		isKey
+
+	column Name
+		dataType: string
+		sourceColumn: ProductName
+
+	column Category
+		dataType: string
+
+	column 'Name Upper' = UPPER(Product[Name])
+
+	measure 'Product Count' = COUNTROWS(Product)
+		formatString: "#,0"

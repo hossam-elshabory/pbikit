@@ -1,0 +1,16 @@
+/// Sales semantic model used by pdikit tests.
+model Sales
+
+	culture: en-US
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	discourageImplicitMeasures
+
+annotation PBI_QueryOrder = ["Sales","Product","Date"]
+
+ref table Sales
+ref table Product
+ref table Date
+
+ref cultureInfo en-US
+ref role StoreRole
+ref perspective SalesPerspective

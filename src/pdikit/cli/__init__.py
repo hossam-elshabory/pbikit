@@ -10,6 +10,7 @@ import click
 
 from pdikit import __version__
 from pdikit.cli.base import PdikitCommand, PdikitGroup, json_requested
+from pdikit.cli.inspect import inspect_command
 from pdikit.errors import PdikitError
 from pdikit.logging import (
     LOG_LEVEL_NAMES,
@@ -150,9 +151,7 @@ def cli(
 
 
 model_group = _placeholder_group("model", "Inspect and validate a semantic model.")
-model_group.add_command(
-    _command("inspect", "Show a model summary or full object details."),
-)
+model_group.add_command(inspect_command)
 model_group.add_command(
     _command("validate", "Validate TMDL structure and DAX measure expressions."),
 )

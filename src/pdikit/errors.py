@@ -28,6 +28,7 @@ class PdikitError(Exception):
     details: Details = None
     location: Location | None = None
     diagnostics: Diagnostics = ()
+    warnings: Diagnostics = ()
     command_path: str | None = None
 
     def __post_init__(self) -> None:
@@ -35,6 +36,7 @@ class PdikitError(Exception):
             msg = f"unregistered pdikit code: {self.code}"
             raise ValueError(msg)
         self.diagnostics = tuple(self.diagnostics)
+        self.warnings = tuple(self.warnings)
         Exception.__init__(self, self.message)
 
     def to_error(self) -> Error:

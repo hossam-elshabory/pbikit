@@ -1,0 +1,4 @@
+// malformed: unclosed code fence (expect tmdl.syntax.unclosed-fence)
+table T
+	measure Broken = ```
+		SUM(T[Amount])

@@ -1,0 +1,5 @@
+// tolerant-legacy: document-level comments preserved byte-for-byte
+-- also a document comment
+table T
+	column A
+		dataType: string

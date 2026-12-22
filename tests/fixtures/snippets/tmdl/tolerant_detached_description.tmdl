@@ -1,0 +1,8 @@
+// tolerant-legacy: detached description block preserved as trivia
+/// Detached description
+
+table T
+	column A
+		dataType: string
+
+/// Dangling description at EOF

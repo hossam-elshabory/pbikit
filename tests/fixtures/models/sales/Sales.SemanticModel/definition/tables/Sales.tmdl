@@ -1,0 +1,59 @@
+/// Fact table for sales transactions.
+table Sales
+
+	lineageTag: 11111111-aaaa-4aaa-8aaa-111111111111
+
+	/// Primary key for the sales fact row.
+	column SalesKey
+		dataType: int64
+		isHidden
+		formatString: 0
+
+	column ProductKey
+		dataType: int64
+
+	column OrderDate
+		dataType: dateTime
+		formatString: "yyyy-mm-dd"
+		summarizeBy: none
+
+	column Quantity
+		dataType: int64
+		summarizeBy: sum
+
+	column NetPrice
+		dataType: double
+		formatString: "#,0.00"
+		summarizeBy: average
+
+	/// Total sales revenue.
+	measure 'Total Sales' = SUM(Sales[Quantity] * Sales[NetPrice])
+		formatString: "#,0.00"
+		displayFolder: " Revenue"
+
+	measure 'Revenue YTD' =
+			TOTALYTD(
+				[Total Sales],
+				Date[Date]
+			)
+		formatString: "#,0.00"
+
+	measure 'Fenced Ratio' = ```
+		-- comment inside fenced expression
+		DIVIDE(
+			[Total Sales],
+			COUNTROWS('Date')
+		)
+		```
+
+	partition Sales = m
+		mode: import
+		source =
+				let
+					Source = Sql.Database("srv", "db")
+				in
+					Source
+
+	annotation PBI_FormatHint = {"isDateTimeCustom":true}
+
+	futureCompatibilityFlag: true

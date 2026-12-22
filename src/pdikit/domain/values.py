@@ -1,0 +1,152 @@
+"""Core domain value objects shared by documents, snapshots, and diagnostics."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import override
+
+__all__ = [
+    "DocumentId",
+    "Expression",
+    "ExpressionForm",
+    "ExpressionLanguage",
+    "ObjectName",
+    "QualifiedName",
+    "Severity",
+    "SourceRef",
+]
+
+_EMPTY_DOCUMENT_ID = "document id must not be empty"
+_RELATIVE_DOCUMENT_ID = "document id must be a relative POSIX path"
+_BAD_DOCUMENT_ID_SEGMENT = "document id must not contain empty, '.', or '..' segments"
+_EMPTY_NAME = "object name must not be empty"
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentId:
+    """A model-relative POSIX path identifying one TMDL document."""
+
+    value: str
+
+    def __post_init__(self) -> None:
+        if not self.value:
+            raise ValueError(_EMPTY_DOCUMENT_ID)
+        if "\\" in self.value or self.value.startswith("/") or self.value[1:2] == ":":
+            raise ValueError(_RELATIVE_DOCUMENT_ID)
+        if any(part in {"", ".", ".."} for part in self.value.split("/")):
+            raise ValueError(_BAD_DOCUMENT_ID_SEGMENT)
+
+    @override
+    def __str__(self) -> str:
+        return self.value
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class ObjectName:
+    """A decoded TMDL object name compared case-insensitively."""
+
+    value: str
+    raw: str | None = None
+
+    def __post_init__(self) -> None:
+        if not self.value:
+            raise ValueError(_EMPTY_NAME)
+
+    @property
+    def key(self) -> str:
+        return self.value.casefold()
+
+    @override
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, ObjectName):
+            return NotImplemented
+        return self.key == other.key
+
+    @override
+    def __hash__(self) -> int:
+        return hash(self.key)
+
+    @override
+    def __str__(self) -> str:
+        return self.value
+
+
+@dataclass(frozen=True, slots=True)
+class QualifiedName:
+    """A two-segment reference such as ``Table.Column``."""
+
+    table: ObjectName
+    name: ObjectName
+
+    @override
+    def __str__(self) -> str:
+        return f"{self.table.value}.{self.name.value}"
+
+
+@dataclass(frozen=True, slots=True)
+class SourceRef:
+    """A half-open source span with 1-based line/column coordinates."""
+
+    document: DocumentId
+    start: int
+    end: int
+    start_line: int
+    start_column: int
+    end_line: int
+    end_column: int
+
+    def __post_init__(self) -> None:
+        if self.start < 0 or self.end < self.start:
+            msg = "source span offsets must be ordered and non-negative"
+            raise ValueError(msg)
+        if self.start_line < 1 or self.end_line < 1:
+            msg = "source span lines are 1-based"
+            raise ValueError(msg)
+        if self.start_column < 1 or self.end_column < 1:
+            msg = "source span columns are 1-based"
+            raise ValueError(msg)
+
+    @property
+    def document_id(self) -> DocumentId:
+        return self.document
+
+
+class Severity(StrEnum):
+    """Diagnostic severity level."""
+
+    ERROR = "error"
+    WARNING = "warning"
+
+
+class ExpressionForm(StrEnum):
+    """How an expression is written in a TMDL document."""
+
+    INLINE = "inline"
+    INDENTED = "indented"
+    FENCED = "fenced"
+
+
+class ExpressionLanguage(StrEnum):
+    """Inferred expression payload language; the payload is never parsed here."""
+
+    DAX = "dax"
+    M = "m"
+    JSON = "json"
+    XML = "xml"
+    NATIVE_QUERY = "native_query"
+    TEXT = "text"
+
+
+@dataclass(frozen=True, slots=True)
+class Expression:
+    """An expression payload with its raw span and dedented semantic value."""
+
+    raw_span: SourceRef
+    value: str
+    form: ExpressionForm
+    language: ExpressionLanguage
+
+    @property
+    def is_empty(self) -> bool:
+        return self.value.strip() == ""

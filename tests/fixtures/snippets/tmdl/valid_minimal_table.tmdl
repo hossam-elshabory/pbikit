@@ -1,0 +1,4 @@
+// valid: minimal table with tab indentation
+table Sales
+	column Quantity
+		dataType: int64

@@ -1,0 +1,24 @@
+// valid: role permissions, perspectives, and calculation group shape
+role 'StoreRole'
+	modelPermission: read
+	tablePermission Store = 'Store'[Store Code] IN {"1","2","4"}
+	member 'user1@company.com'
+	member 'group@domain.com' = group
+
+perspective Product
+	perspectiveTable Product
+		perspectiveMeasure '# Products'
+		perspectiveColumn Quantity
+
+table 'Time Intelligence'
+	calculationGroup
+		precedence: 10
+		calculationItem Current = SELECTEDMEASURE()
+		calculationItem YTD =
+				TOTALYTD(SELECTEDMEASURE(), 'Date'[Date])
+	column Name
+		dataType: string
+		isKey
+		sourceColumn: Name
+	partition 'Time Intelligence' = calculationGroup
+		mode: import

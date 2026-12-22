@@ -21,9 +21,11 @@ from click.exceptions import (
 from pdikit.cli.render import (
     envelope_failure,
     format_envelope_json,
+    format_human_diagnostic,
     format_human_error,
 )
 from pdikit.codes import exit_code_for
+from pdikit.contract import Diagnostic as ContractDiagnostic
 from pdikit.contract import Error
 from pdikit.errors import PdikitError, internal_error
 from pdikit.logging import get_logger
@@ -154,19 +156,22 @@ def _usage_hint(code: str, command: str | None) -> str:
     return "Run 'pdikit --help' for valid usage."
 
 
-def _emit_failure(
+def _emit_failure(  # noqa: PLR0913
     error: Error,
     command: str | None,
     *,
     json_mode: bool,
     exit_code: int,
     standalone_mode: bool,
+    warnings: tuple[ContractDiagnostic, ...] = (),
 ) -> object:
     if json_mode:
-        envelope = envelope_failure(command, error)
+        envelope = envelope_failure(command, error, warnings=warnings)
         click.echo(format_envelope_json(envelope))
     else:
         click.echo(format_human_error(error), err=True)
+        for warning in warnings:
+            click.echo(format_human_diagnostic(warning), err=True)
     if standalone_mode:
         sys.exit(exit_code)
     return exit_code
@@ -217,6 +222,7 @@ def _main(invocation: _MainInvocation) -> object:
             json_mode=json_mode,
             exit_code=exit_code_for(exc.code),
             standalone_mode=invocation.standalone_mode,
+            warnings=tuple(exc.warnings),
         )
     except _InternalFailureError as exc:
         _log_internal_failure(exc.__cause__)

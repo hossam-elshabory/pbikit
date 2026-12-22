@@ -1,0 +1,4 @@
+// malformed: mixed tabs and spaces (expect tmdl.syntax.mixed-indentation)
+table T
+	column A
+    dataType: int64

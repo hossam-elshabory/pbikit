@@ -1,0 +1,4 @@
+// tolerant-legacy: double-quoted object name
+table "Double Quoted"
+	column A
+		dataType: string

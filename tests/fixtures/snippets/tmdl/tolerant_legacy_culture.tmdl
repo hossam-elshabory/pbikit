@@ -1,0 +1,7 @@
+// tolerant-legacy: culture and ref culture spellings
+culture en-US
+	linguisticMetadata =
+			{
+			  "Version": "2.0.0"
+			}
+ref culture en-US

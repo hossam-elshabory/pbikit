@@ -1,0 +1,3 @@
+// malformed: unclosed single-quoted name (expect tmdl.syntax.unclosed-quote)
+table 'Unclosed
+	column A

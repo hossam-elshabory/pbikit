@@ -1,0 +1,7 @@
+// tolerant-legacy: unknown property and unknown construct preserved opaquely
+table T
+	column A
+		dataType: string
+		futureProperty: 42
+	customObject Thing
+		inner: value
