@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -11,6 +12,7 @@ if TYPE_CHECKING:
 __all__ = [
     "Column",
     "Measure",
+    "ReadOnlyKind",
     "ReadOnlyObject",
     "Relationship",
     "SemanticModel",
@@ -100,14 +102,26 @@ class Relationship:
     properties: PropertyList = ()
 
 
+class ReadOnlyKind(StrEnum):
+    """The typed read-only object kinds pdikit exposes in v1."""
+
+    TABLE = "table"
+    HIERARCHY = "hierarchy"
+    LEVEL = "level"
+    PARTITION = "partition"
+    CULTURE = "culture"
+    ROLE = "role"
+    PERSPECTIVE = "perspective"
+
+
 @dataclass(frozen=True, slots=True)
 class ReadOnlyObject:
     """A typed read-only object such as a hierarchy, partition, culture, or role."""
 
-    kind: str
+    kind: ReadOnlyKind
     name: ObjectName | None
     document_id: DocumentId
-    parent_kind: str | None = None
+    parent_kind: ReadOnlyKind | None = None
     parent_name: ObjectName | None = None
     source: SourceRef | None = None
     properties: PropertyList = ()

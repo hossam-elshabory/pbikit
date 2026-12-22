@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
 from io import StringIO
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -12,6 +13,7 @@ from rich.table import Table as RichTable
 
 from pdikit.adapters.tmdl.discovery import discover_model
 from pdikit.adapters.tmdl.store import LocalModelStore
+from pdikit.application.inspect import inspect_model
 from pdikit.cli.base import PdikitCommand
 from pdikit.cli.convert import to_contract_diagnostic, to_contract_diagnostics
 from pdikit.cli.render import (
@@ -19,21 +21,36 @@ from pdikit.cli.render import (
     format_envelope_json,
     format_human_diagnostic,
 )
-from pdikit.domain.values import Severity
 from pdikit.errors import PdikitError
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+
     from pydantic import JsonValue
 
-    from pdikit.domain.snapshot import Column, Measure, ReadOnlyObject, Relationship, Table
+    from pdikit.domain.snapshot import (
+        Column,
+        Measure,
+        ReadOnlyObject,
+        Relationship,
+        Table,
+    )
+    from pdikit.domain.values import DocumentId, ObjectName, QualifiedName
     from pdikit.ports.model_store import LoadedModel
 
-__all__ = ["build_inspect_payload", "inspect_command", "render_inspect_human"]
+__all__ = ["InspectMode", "build_inspect_payload", "inspect_command", "render_inspect_human"]
 
 _INSPECT_COMMAND = "model inspect"
 
 
-def _name(value: object) -> str | None:
+class InspectMode(StrEnum):
+    """Whether inspect renders a summary or full object details."""
+
+    SUMMARY = "summary"
+    DETAILS = "details"
+
+
+def _name(value: ObjectName | QualifiedName | None) -> str | None:
     if value is None:
         return None
     return str(value)
@@ -43,7 +60,7 @@ def _properties(values: tuple[tuple[str, str], ...]) -> dict[str, JsonValue]:
     return {key: value for key, value in values}  # noqa: C416 - widens values to JsonValue
 
 
-def _document(document_id: object | None) -> str | None:
+def _document(document_id: DocumentId | None) -> str | None:
     if document_id is None:
         return None
     return str(document_id)
@@ -82,7 +99,7 @@ def _measure_payload(measure: Measure) -> dict[str, JsonValue]:
     return payload
 
 
-def _table_payload(table: Table, *, details: bool) -> dict[str, JsonValue]:
+def _table_payload(table: Table, *, mode: InspectMode) -> dict[str, JsonValue]:
     payload: dict[str, JsonValue] = {
         "name": table.name.value,
         "description": table.description,
@@ -91,7 +108,7 @@ def _table_payload(table: Table, *, details: bool) -> dict[str, JsonValue]:
         "column_count": len(table.columns),
         "measure_count": len(table.measures),
     }
-    if details:
+    if mode is InspectMode.DETAILS:
         payload["columns"] = [_column_payload(column) for column in table.columns]
         payload["measures"] = [_measure_payload(measure) for measure in table.measures]
         payload["properties"] = _properties(table.properties)
@@ -118,11 +135,11 @@ def _relationship_payload(relationship: Relationship) -> dict[str, JsonValue]:
 
 def _read_only_payload(item: ReadOnlyObject) -> dict[str, JsonValue]:
     return {
-        "kind": item.kind,
+        "kind": item.kind.value,
         "name": _name(item.name),
-        "parent_kind": item.parent_kind,
+        "parent_kind": item.parent_kind.value if item.parent_kind is not None else None,
         "parent_name": _name(item.parent_name),
-        "document": str(item.document_id),
+        "document": _document(item.document_id),
         "properties": _properties(item.properties),
     }
 
@@ -130,7 +147,7 @@ def _read_only_payload(item: ReadOnlyObject) -> dict[str, JsonValue]:
 def build_inspect_payload(
     loaded: LoadedModel,
     *,
-    details: bool = False,
+    mode: InspectMode = InspectMode.SUMMARY,
 ) -> dict[str, JsonValue]:
     """Build the deterministic JSON ``data`` payload for ``model inspect``."""
     snapshot = loaded.snapshot
@@ -144,9 +161,9 @@ def build_inspect_payload(
         "documents": [str(document_id) for document_id in snapshot.document_ids],
         "document_count": len(snapshot.document_ids),
     }
-    if details:
+    if mode is InspectMode.DETAILS:
         model_payload["properties"] = _properties(model.properties)
-    return {
+    payload: dict[str, JsonValue] = {
         "model": model_payload,
         "counts": {
             "tables": len(snapshot.tables),
@@ -156,7 +173,7 @@ def build_inspect_payload(
             "read_only_objects": len(snapshot.read_only_objects),
             "documents": len(snapshot.document_ids),
         },
-        "tables": [_table_payload(table, details=details) for table in snapshot.tables],
+        "tables": [_table_payload(table, mode=mode) for table in snapshot.tables],
         "relationships": [
             _relationship_payload(relationship) for relationship in snapshot.relationships
         ],
@@ -166,6 +183,7 @@ def build_inspect_payload(
             for diagnostic in loaded.diagnostics
         ],
     }
+    return payload
 
 
 def _render_console(renderables: list[RichTable | str]) -> str:
@@ -183,80 +201,87 @@ def _render_console(renderables: list[RichTable | str]) -> str:
     return buffer.getvalue()
 
 
-def _tables_table(loaded: LoadedModel) -> RichTable:
-    table = RichTable(title="Tables")
-    for heading in ("Name", "Columns", "Measures", "Hidden", "Document"):
+def _rich_table(title: str, headings: Sequence[str], rows: Iterable[Sequence[str]]) -> RichTable:
+    table = RichTable(title=title)
+    for heading in headings:
         table.add_column(heading)
-    for item in loaded.snapshot.tables:
-        table.add_row(
+    for row in rows:
+        table.add_row(*row)
+    return table
+
+
+def _tables_table(loaded: LoadedModel) -> RichTable:
+    rows = [
+        (
             item.name.value,
             str(len(item.columns)),
             str(len(item.measures)),
             "yes" if item.is_hidden else "no",
             _document(item.document_id) or "",
         )
-    return table
+        for item in loaded.snapshot.tables
+    ]
+    return _rich_table(
+        "Tables",
+        ("Name", "Columns", "Measures", "Hidden", "Document"),
+        rows,
+    )
 
 
 def _columns_table(loaded: LoadedModel) -> RichTable:
-    table = RichTable(title="Columns")
-    for heading in (
-        "Table",
-        "Name",
-        "Form",
-        "Data type",
-        "Source column",
-        "Format string",
-        "Hidden",
-        "Document",
-    ):
-        table.add_column(heading)
-    for model_table in loaded.snapshot.tables:
-        for column in model_table.columns:
-            table.add_row(
-                model_table.name.value,
-                column.name.value,
-                "calculated" if column.is_calculated else "data",
-                column.data_type or "",
-                _name(column.source_column) or "",
-                column.format_string or "",
-                "yes" if column.is_hidden else "no",
-                _document(column.document_id) or "",
-            )
-    return table
+    rows = [
+        (
+            model_table.name.value,
+            column.name.value,
+            "calculated" if column.is_calculated else "data",
+            column.data_type or "",
+            _name(column.source_column) or "",
+            column.format_string or "",
+            "yes" if column.is_hidden else "no",
+            _document(column.document_id) or "",
+        )
+        for model_table in loaded.snapshot.tables
+        for column in model_table.columns
+    ]
+    return _rich_table(
+        "Columns",
+        (
+            "Table",
+            "Name",
+            "Form",
+            "Data type",
+            "Source column",
+            "Format string",
+            "Hidden",
+            "Document",
+        ),
+        rows,
+    )
 
 
 def _measures_table(loaded: LoadedModel) -> RichTable:
-    table = RichTable(title="Measures")
-    for heading in ("Table", "Name", "Expression", "Format string", "Hidden", "Document"):
-        table.add_column(heading)
-    for model_table in loaded.snapshot.tables:
-        for measure in model_table.measures:
-            expression = measure.expression.value if measure.expression is not None else ""
-            table.add_row(
-                model_table.name.value,
-                measure.name.value,
-                expression,
-                measure.format_string or "",
-                "yes" if measure.is_hidden else "no",
-                _document(measure.document_id) or "",
-            )
-    return table
+    rows = [
+        (
+            model_table.name.value,
+            measure.name.value,
+            measure.expression.value if measure.expression is not None else "",
+            measure.format_string or "",
+            "yes" if measure.is_hidden else "no",
+            _document(measure.document_id) or "",
+        )
+        for model_table in loaded.snapshot.tables
+        for measure in model_table.measures
+    ]
+    return _rich_table(
+        "Measures",
+        ("Table", "Name", "Expression", "Format string", "Hidden", "Document"),
+        rows,
+    )
 
 
 def _relationships_table(loaded: LoadedModel) -> RichTable:
-    table = RichTable(title="Relationships")
-    for heading in (
-        "From",
-        "To",
-        "Active",
-        "Cross filter",
-        "Cardinality",
-        "Document",
-    ):
-        table.add_column(heading)
-    for relationship in loaded.snapshot.relationships:
-        table.add_row(
+    rows = [
+        (
             str(relationship.from_column),
             str(relationship.to_column),
             "yes" if relationship.is_active else "no",
@@ -264,27 +289,30 @@ def _relationships_table(loaded: LoadedModel) -> RichTable:
             f"{relationship.from_cardinality or ''}->{relationship.to_cardinality or ''}",
             _document(relationship.document_id) or "",
         )
-    return table
+        for relationship in loaded.snapshot.relationships
+    ]
+    return _rich_table(
+        "Relationships",
+        ("From", "To", "Active", "Cross filter", "Cardinality", "Document"),
+        rows,
+    )
 
 
 def _read_only_table(loaded: LoadedModel) -> RichTable:
-    table = RichTable(title="Read-only objects")
-    for heading in ("Kind", "Name", "Parent", "Document"):
-        table.add_column(heading)
+    rows: list[tuple[str, ...]] = []
     for item in loaded.snapshot.read_only_objects:
         parent = ""
         if item.parent_kind is not None and item.parent_name is not None:
-            parent = f"{item.parent_kind}:{item.parent_name.value}"
-        table.add_row(
-            item.kind,
-            _name(item.name) or "",
-            parent,
-            str(item.document_id),
-        )
-    return table
+            parent = f"{item.parent_kind.value}:{item.parent_name.value}"
+        rows.append((item.kind.value, _name(item.name) or "", parent, str(item.document_id)))
+    return _rich_table("Read-only objects", ("Kind", "Name", "Parent", "Document"), rows)
 
 
-def render_inspect_human(loaded: LoadedModel, *, details: bool = False) -> str:
+def render_inspect_human(
+    loaded: LoadedModel,
+    *,
+    mode: InspectMode = InspectMode.SUMMARY,
+) -> str:
     """Render summary or full detail tables for human output."""
     snapshot = loaded.snapshot
     header_lines = [
@@ -301,41 +329,39 @@ def render_inspect_human(loaded: LoadedModel, *, details: bool = False) -> str:
         ),
     ]
     renderables: list[RichTable | str] = ["\n".join(header_lines), _tables_table(loaded)]
-    if details:
+    if mode is InspectMode.DETAILS:
         renderables.extend([_columns_table(loaded), _measures_table(loaded)])
     renderables.extend([_relationships_table(loaded), _read_only_table(loaded)])
     return _render_console(renderables)
 
 
-def _inspect(model_path: Path | None, *, details: bool, json_output: bool) -> None:
-    location = discover_model(model_path, cwd=Path.cwd())
-    loaded = LocalModelStore().load(location)
-    errors = [
-        diagnostic for diagnostic in loaded.diagnostics if diagnostic.severity is Severity.ERROR
-    ]
-    warnings = [
-        diagnostic for diagnostic in loaded.diagnostics if diagnostic.severity is Severity.WARNING
-    ]
-    if errors:
+def _inspect(model_path: Path | None, *, mode: InspectMode, json_output: bool) -> None:
+    inspection = inspect_model(
+        model_path,
+        cwd=Path.cwd(),
+        store=LocalModelStore(),
+        locate_model=discover_model,
+    )
+    if inspection.errors:
         raise PdikitError(
             code="validation.failed",
-            message=f"Model has {len(errors)} error(s).",
+            message=f"Model has {len(inspection.errors)} error(s).",
             hint="Fix the errors and run 'pdikit model inspect' again.",
-            diagnostics=to_contract_diagnostics(errors),
-            warnings=to_contract_diagnostics(warnings),
+            diagnostics=to_contract_diagnostics(inspection.errors),
+            warnings=to_contract_diagnostics(inspection.warnings),
         )
     if json_output:
-        payload = build_inspect_payload(loaded, details=details)
+        payload = build_inspect_payload(inspection.loaded, mode=mode)
         envelope = envelope_success(
             _INSPECT_COMMAND,
             payload,
-            warnings=to_contract_diagnostics(warnings),
+            warnings=to_contract_diagnostics(inspection.warnings),
         )
         click.echo(format_envelope_json(envelope))
         return
-    for warning in warnings:
+    for warning in inspection.warnings:
         click.echo(format_human_diagnostic(to_contract_diagnostic(warning)), err=True)
-    click.echo(render_inspect_human(loaded, details=details).rstrip("\n"))
+    click.echo(render_inspect_human(inspection.loaded, mode=mode).rstrip("\n"))
 
 
 @click.command(
@@ -364,4 +390,5 @@ def inspect_command(
     json_output: bool,
 ) -> None:
     """Run ``pdikit model inspect``."""
-    _inspect(model_path, details=details, json_output=json_output)
+    mode = InspectMode.DETAILS if details else InspectMode.SUMMARY
+    _inspect(model_path, mode=mode, json_output=json_output)

@@ -136,10 +136,13 @@ class TmdlNode:
         )
 
     def walk(self) -> tuple[TmdlNode, ...]:
-        """Return this node and all descendants in source order."""
-        nodes: list[TmdlNode] = [self]
-        for child in self.children:
-            nodes.extend(child.walk())
+        """Return this node and all descendants in source order without recursion."""
+        nodes: list[TmdlNode] = []
+        stack: list[TmdlNode] = [self]
+        while stack:
+            node = stack.pop()
+            nodes.append(node)
+            stack.extend(reversed(node.children))
         return tuple(nodes)
 
 

@@ -73,24 +73,26 @@ def _resolve_explicit(model_path: Path, cwd: Path) -> ModelLocation:
 
 
 def _iter_candidates(base: Path) -> Iterator[Path]:
-    try:
-        entries = sorted(base.iterdir(), key=lambda entry: entry.name.casefold())
-    except OSError:
-        return
-    for entry in entries:
-        if entry.is_dir():
-            if entry.name in _PRUNED_DIRECTORY_NAMES or entry.name.startswith("."):
-                continue
-            yield from _iter_candidates(entry)
-        elif entry.is_file() and entry.name == "model.tmdl":
-            yield entry
+    stack = [base]
+    while stack:
+        directory = stack.pop()
+        try:
+            entries = sorted(directory.iterdir(), key=lambda entry: entry.name.casefold())
+        except OSError:
+            continue
+        subdirectories: list[Path] = []
+        for entry in entries:
+            if entry.is_dir() and not entry.is_symlink():
+                if entry.name in _PRUNED_DIRECTORY_NAMES or entry.name.startswith("."):
+                    continue
+                subdirectories.append(entry)
+            elif entry.is_file() and entry.name == "model.tmdl":
+                yield entry
+        stack.extend(reversed(subdirectories))
 
 
 def _discover_from_cwd(base: Path) -> ModelLocation:
-    candidates: dict[Path, Path] = {}
-    for candidate in _iter_candidates(base):
-        resolved = candidate.resolve()
-        candidates.setdefault(resolved, resolved)
+    candidates: set[Path] = {candidate.resolve() for candidate in _iter_candidates(base)}
     ordered = sorted(candidates, key=lambda path: path.as_posix())
     if not ordered:
         raise PdikitError(
@@ -110,7 +112,6 @@ def _discover_from_cwd(base: Path) -> ModelLocation:
 
 def discover_model(
     model_path: Path | None,
-    *,
     cwd: Path | None = None,
 ) -> ModelLocation:
     """Resolve an explicit model path or search cwd downward for one model."""

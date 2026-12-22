@@ -10,10 +10,9 @@ import pytest
 from click.testing import CliRunner
 
 from pdikit.adapters.tmdl.discovery import discover_model
-from pdikit.adapters.tmdl.parser import read_tmdl
 from pdikit.adapters.tmdl.store import LocalModelStore
 from pdikit.cli import cli
-from pdikit.domain.values import DocumentId, Severity
+from pdikit.domain.values import Severity
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -30,7 +29,9 @@ def _model_definitions() -> list[Path]:
 
 
 def _valid_snippets() -> list[Path]:
-    snippets = sorted(SNIPPETS_DIR.glob("valid_*.tmdl"))
+    snippets = sorted(
+        path for path in SNIPPETS_DIR.glob("*.tmdl") if not path.name.startswith("malformed_")
+    )
     assert snippets
     return snippets
 
@@ -44,15 +45,21 @@ def _snapshot_files(root: Path) -> dict[str, tuple[bytes, int]]:
 
 
 @pytest.mark.parametrize("definition_dir", _model_definitions(), ids=lambda path: path.as_posix())
-def test_every_valid_model_loads_byte_identically_without_writing(definition_dir: Path) -> None:
-    root = definition_dir.parents[1]
+def test_every_valid_model_loads_byte_identically_without_writing(
+    definition_dir: Path,
+    tmp_path: Path,
+) -> None:
+    source_model = definition_dir.parent
+    root = tmp_path / source_model.name
+    shutil.copytree(source_model, root)
+    copied_definition = root / "definition"
     before = _snapshot_files(root)
-    location = discover_model(definition_dir / "model.tmdl")
+    location = discover_model(copied_definition / "model.tmdl")
     loaded = LocalModelStore().load(location)
     after = _snapshot_files(root)
     assert after == before
     for document in loaded.documents:
-        on_disk = (definition_dir / document.document_id.value).read_bytes()
+        on_disk = (copied_definition / document.document_id.value).read_bytes()
         assert document.to_bytes() == on_disk
         assert document.render_text() == on_disk.decode("utf-8")
     assert all(diagnostic.severity is not Severity.ERROR for diagnostic in loaded.diagnostics)
@@ -60,11 +67,23 @@ def test_every_valid_model_loads_byte_identically_without_writing(definition_dir
 
 
 @pytest.mark.parametrize("snippet_path", _valid_snippets(), ids=lambda path: path.name)
-def test_every_valid_snippet_round_trips_byte_identically(snippet_path: Path) -> None:
+def test_every_valid_snippet_round_trips_byte_identically_through_store(
+    snippet_path: Path,
+    tmp_path: Path,
+) -> None:
     data = snippet_path.read_bytes()
-    parsed, extra = read_tmdl(DocumentId(snippet_path.name), data)
-    assert parsed.document.to_bytes() == data
-    assert all(item.severity is Severity.WARNING for item in (*parsed.diagnostics, *extra))
+    model_dir = tmp_path / snippet_path.stem / "Snippet.SemanticModel"
+    definition = model_dir / "definition"
+    (definition / "tables").mkdir(parents=True)
+    (definition / "model.tmdl").write_bytes(b"model SnippetModel\n")
+    snippet_file = definition / "tables" / "Snippet.tmdl"
+    snippet_file.write_bytes(data)
+    loaded = LocalModelStore().load(discover_model(model_dir))
+    documents = {document.document_id.value: document for document in loaded.documents}
+    snippet_document = documents["tables/Snippet.tmdl"]
+    assert snippet_document.to_bytes() == data
+    assert snippet_file.read_bytes() == data
+    assert all(item.severity is not Severity.ERROR for item in loaded.diagnostics)
 
 
 def _write_variant(root: Path, transform: Callable[[str], bytes]) -> None:

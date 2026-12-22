@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -16,11 +17,17 @@ if TYPE_CHECKING:
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 MODEL_DIR = FIXTURES / "models" / "sales" / "Sales.SemanticModel"
-DEFINITION_DIR = MODEL_DIR / "definition"
 SNIPPETS_DIR = FIXTURES / "snippets" / "tmdl"
 ENVELOPE_KEYS = {"schema_version", "command", "ok", "data", "warnings", "error"}
 ERROR_KEYS = {"code", "message", "hint", "details", "location", "diagnostics"}
 DIAGNOSTIC_KEYS = {"id", "severity", "message", "hint", "details", "location"}
+
+
+@pytest.fixture
+def model_copy(tmp_path: Path) -> Path:
+    target = tmp_path / MODEL_DIR.name
+    shutil.copytree(MODEL_DIR, target)
+    return target
 
 
 def _write_simple_model(root: Path, model_name: str = "Simple") -> Path:
@@ -39,11 +46,12 @@ def _invoke(*args: str) -> Result:
     return CliRunner().invoke(cli, ("model", "inspect", *args))
 
 
-def test_all_three_model_option_forms_return_the_same_json_facts() -> None:
+def test_all_three_model_option_forms_return_the_same_json_facts(model_copy: Path) -> None:
+    definition_dir = model_copy / "definition"
     forms = [
-        MODEL_DIR,
-        DEFINITION_DIR,
-        DEFINITION_DIR / "model.tmdl",
+        model_copy,
+        definition_dir,
+        definition_dir / "model.tmdl",
     ]
     payloads = []
     for path in forms:
@@ -61,8 +69,8 @@ def test_all_three_model_option_forms_return_the_same_json_facts() -> None:
     assert payloads[0]["warnings"] == payloads[1]["warnings"] == payloads[2]["warnings"]
 
 
-def test_inspect_json_summary_exposes_documented_model_facts() -> None:
-    result = _invoke("--model", str(MODEL_DIR), "--json")
+def test_inspect_json_summary_exposes_documented_model_facts(model_copy: Path) -> None:
+    result = _invoke("--model", str(model_copy), "--json")
     assert result.exit_code == 0, result.output
     payload = json.loads(result.stdout)
     data = payload["data"]
@@ -139,8 +147,10 @@ def test_inspect_json_summary_exposes_documented_model_facts() -> None:
     assert set(data["diagnostics"][0]) == DIAGNOSTIC_KEYS
 
 
-def test_inspect_json_details_exposes_columns_measures_and_properties() -> None:
-    result = _invoke("--model", str(MODEL_DIR), "--json", "--details")
+def test_inspect_json_details_exposes_columns_measures_and_properties(
+    model_copy: Path,
+) -> None:
+    result = _invoke("--model", str(model_copy), "--json", "--details")
 
     assert result.exit_code == 0, result.output
     data = json.loads(result.stdout)["data"]
@@ -181,19 +191,19 @@ def test_inspect_json_details_exposes_columns_measures_and_properties() -> None:
     assert role["document"] == "roles/StoreRole.tmdl"
 
 
-def test_inspect_full_alias_matches_details_output() -> None:
-    details = _invoke("--model", str(MODEL_DIR), "--json", "--details")
-    full = _invoke("--model", str(MODEL_DIR), "--json", "--full")
+def test_inspect_full_alias_matches_details_output(model_copy: Path) -> None:
+    details = _invoke("--model", str(model_copy), "--json", "--details")
+    full = _invoke("--model", str(model_copy), "--json", "--full")
     assert details.exit_code == 0
     assert full.exit_code == 0
     assert json.loads(full.stdout) == json.loads(details.stdout)
 
 
-def test_inspect_json_never_emits_absolute_paths() -> None:
-    result = _invoke("--model", str(MODEL_DIR), "--json")
+def test_inspect_json_never_emits_absolute_paths(model_copy: Path) -> None:
+    result = _invoke("--model", str(model_copy), "--json")
 
     assert result.exit_code == 0
-    assert str(MODEL_DIR) not in result.stdout
+    assert str(model_copy) not in result.stdout
     assert str(FIXTURES) not in result.stdout
     payload = json.loads(result.stdout)
     for location in [
@@ -211,8 +221,10 @@ def test_inspect_json_never_emits_absolute_paths() -> None:
         assert Path(file_value).as_posix() == file_value
 
 
-def test_inspect_human_summary_renders_rich_tables_and_warnings_on_stderr() -> None:
-    result = _invoke("--model", str(MODEL_DIR))
+def test_inspect_human_summary_renders_rich_tables_and_warnings_on_stderr(
+    model_copy: Path,
+) -> None:
+    result = _invoke("--model", str(model_copy))
 
     assert result.exit_code == 0, result.output
     assert "Model: Sales" in result.stdout
@@ -232,8 +244,8 @@ def test_inspect_human_summary_renders_rich_tables_and_warnings_on_stderr() -> N
     assert "warning[tmdl.unknown-property]" not in result.stdout
 
 
-def test_inspect_human_details_renders_columns_and_measures_tables() -> None:
-    result = _invoke("--model", str(MODEL_DIR), "--details")
+def test_inspect_human_details_renders_columns_and_measures_tables(model_copy: Path) -> None:
+    result = _invoke("--model", str(model_copy), "--details")
 
     assert result.exit_code == 0, result.output
     assert "Columns" in result.stdout
@@ -464,3 +476,41 @@ def test_tmdl_scripts_are_excluded_from_inspection(tmp_path: Path) -> None:
     documents = json.loads(result.stdout)["data"]["model"]["documents"]
     assert documents == ["model.tmdl", "tables/T.tmdl"]
     assert Path("TMDLScripts", "createOrReplace.tmdl").as_posix() not in documents
+
+
+def test_unsafe_document_filename_fails_closed_with_diagnostic(tmp_path: Path) -> None:
+    model = _write_simple_model(tmp_path / "Unsafe.SemanticModel")
+    tables = model / "definition" / "tables"
+    (tables / "T.tmdl").rename(tables / "t.tmdl")
+    collision = tables / "t.tmdl"
+    second = tables / "T.tmdl"
+    if second.exists():
+        pytest.skip("case-insensitive filesystem")
+    second.write_bytes(b"table T2\n")
+    result = _invoke("--model", str(model), "--json")
+    assert result.exit_code == 1
+    payload = json.loads(result.stdout)
+    assert payload["error"]["code"] == "validation.failed"
+    assert any(item["id"] == "model.unsafe-filename" for item in payload["error"]["diagnostics"])
+    assert str(tmp_path) not in result.stdout
+    assert collision.exists()
+
+
+def test_partial_table_declarations_merge_across_documents(tmp_path: Path) -> None:
+    model_dir = tmp_path / "Partial.SemanticModel"
+    definition = model_dir / "definition"
+    (definition / "tables").mkdir(parents=True)
+    (definition / "model.tmdl").write_bytes(b"model Partial\n\tculture: en-US\n\nref table T\n")
+    (definition / "tables" / "A.tmdl").write_bytes(b"table T\n\tcolumn A\n\t\tdataType: string\n")
+    (definition / "tables" / "B.tmdl").write_bytes(
+        b"/// Second partial declaration.\ntable T\n\tisHidden\n\tmeasure M = 1\n"
+    )
+    result = _invoke("--model", str(model_dir), "--json")
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.stdout)["data"]
+    table = data["tables"][0]
+    assert table["name"] == "T"
+    assert table["is_hidden"] is True
+    assert table["description"] == "Second partial declaration."
+    assert table["column_count"] == 1
+    assert table["measure_count"] == 1

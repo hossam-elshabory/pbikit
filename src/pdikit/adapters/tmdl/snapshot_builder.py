@@ -5,11 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from pdikit.domain.diagnostics import Diagnostic
-from pdikit.domain.document import NodeKind, TmdlDocument, TmdlNode
+from pdikit.domain.document import NodeKind
 from pdikit.domain.snapshot import (
     Column,
     Measure,
+    ReadOnlyKind,
     ReadOnlyObject,
     Relationship,
     SemanticModel,
@@ -21,30 +21,29 @@ from pdikit.domain.values import (
     Expression,
     ObjectName,
     QualifiedName,
-    Severity,
-    SourceRef,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
+    from pdikit.domain.document import TmdlDocument, TmdlNode
+    from pdikit.domain.values import SourceRef
+
 __all__ = ["build_snapshot", "parse_qualified_name"]
 
-_DUPLICATE_PROPERTY = "tmdl.duplicate-property"
-_DUPLICATE_DECLARATION = "model.duplicate-declaration"
-_DUPLICATE_CHILD = "model.duplicate-child"
-_MISSING_ENDPOINT = "relationship.missing-endpoint"
 _QUALIFIED_SEGMENTS = 2
-_READ_ONLY_NESTED_KINDS = frozenset({"hierarchy", "level", "partition"})
+_READ_ONLY_NESTED_KINDS = frozenset(
+    {ReadOnlyKind.HIERARCHY, ReadOnlyKind.LEVEL, ReadOnlyKind.PARTITION}
+)
 
-_TYPED_READ_ONLY_TOP_LEVEL = {
-    "culture": "culture",
-    "cultureinfo": "culture",
-    "role": "role",
-    "perspective": "perspective",
-    "hierarchy": "hierarchy",
-    "partition": "partition",
-    "level": "level",
+_TYPED_READ_ONLY_TOP_LEVEL: dict[str, ReadOnlyKind] = {
+    "culture": ReadOnlyKind.CULTURE,
+    "cultureinfo": ReadOnlyKind.CULTURE,
+    "role": ReadOnlyKind.ROLE,
+    "perspective": ReadOnlyKind.PERSPECTIVE,
+    "hierarchy": ReadOnlyKind.HIERARCHY,
+    "partition": ReadOnlyKind.PARTITION,
+    "level": ReadOnlyKind.LEVEL,
 }
 
 
@@ -134,30 +133,12 @@ def _bool_value(node: TmdlNode, key: str) -> bool | None:
     return None
 
 
-def _duplicate_property_diagnostic(
-    key: str,
-    child: TmdlNode,
-    first_source: SourceRef | None,
-) -> Diagnostic:
-    related = (first_source,) if first_source is not None else ()
-    return Diagnostic(
-        id=_DUPLICATE_PROPERTY,
-        severity=Severity.ERROR,
-        message=f"Property '{key}' is declared more than once.",
-        hint="Remove the duplicate property declaration.",
-        source=child.span,
-        related_sources=related,
-    )
-
-
 def _collect_node_properties(
     node: TmdlNode,
-    diagnostics: list[Diagnostic],
     *,
     existing_keys: set[str] | None = None,
 ) -> tuple[list[tuple[str, str]], set[str]]:
     seen = set(existing_keys or ())
-    first_sources: dict[str, SourceRef] = {}
     properties: list[tuple[str, str]] = []
     for child in node.children:
         if child.kind not in {NodeKind.PROPERTY, NodeKind.FLAG}:
@@ -165,12 +146,8 @@ def _collect_node_properties(
         key = child.property_key or ""
         key_folded = key.casefold()
         if key_folded in seen:
-            diagnostics.append(
-                _duplicate_property_diagnostic(key, child, first_sources.get(key_folded))
-            )
             continue
         seen.add(key_folded)
-        first_sources[key_folded] = child.span
         if child.kind is NodeKind.FLAG:
             properties.append((key, "true"))
         elif child.expression is not None:
@@ -184,11 +161,10 @@ def _build_column(
     node: TmdlNode,
     table: ObjectName,
     document_id: DocumentId,
-    diagnostics: list[Diagnostic],
 ) -> Column | None:
     if node.name is None:
         return None
-    properties, _ = _collect_node_properties(node, diagnostics)
+    properties, _ = _collect_node_properties(node)
     sort_by_text = _property_text(node, "sortByColumn")
     sort_by = (
         parse_qualified_name(sort_by_text, default_table=table)
@@ -223,11 +199,10 @@ def _build_measure(
     node: TmdlNode,
     table: ObjectName,
     document_id: DocumentId,
-    diagnostics: list[Diagnostic],
 ) -> Measure | None:
     if node.name is None:
         return None
-    properties, _ = _collect_node_properties(node, diagnostics)
+    properties, _ = _collect_node_properties(node)
     return Measure(
         table=table,
         name=node.name,
@@ -243,70 +218,73 @@ def _build_measure(
 
 
 class _ReadOnlyCollector:
-    __slots__ = ("_diagnostics", "_document_id", "_output")
+    __slots__ = ("_document_id", "_output")
 
-    def __init__(
-        self,
-        document_id: DocumentId,
-        diagnostics: list[Diagnostic],
-        output: list[ReadOnlyObject],
-    ) -> None:
+    def __init__(self, document_id: DocumentId, output: list[ReadOnlyObject]) -> None:
         self._document_id = document_id
-        self._diagnostics = diagnostics
         self._output = output
 
     def collect(
         self,
         node: TmdlNode,
         *,
-        parent_kind: str | None,
+        parent_kind: ReadOnlyKind | None,
         parent_name: ObjectName | None,
     ) -> None:
-        for child in node.children:
+        frames: list[tuple[TmdlNode, ReadOnlyKind | None, ObjectName | None, int]] = [
+            (node, parent_kind, parent_name, 0)
+        ]
+        while frames:
+            current, current_parent_kind, current_parent_name, index = frames[-1]
+            if index >= len(current.children):
+                frames.pop()
+                continue
+            child = current.children[index]
+            frames[-1] = (current, current_parent_kind, current_parent_name, index + 1)
             if child.kind is not NodeKind.DECLARATION:
                 continue
             keyword = (child.keyword or "").casefold()
-            if keyword in _READ_ONLY_NESTED_KINDS:
-                properties, _ = _collect_node_properties(child, self._diagnostics)
+            matched = next(
+                (kind for kind in _READ_ONLY_NESTED_KINDS if kind.value == keyword),
+                None,
+            )
+            if matched is not None:
+                properties, _ = _collect_node_properties(child)
                 self._output.append(
                     ReadOnlyObject(
-                        kind=keyword,
+                        kind=matched,
                         name=child.name,
                         document_id=self._document_id,
-                        parent_kind=parent_kind,
-                        parent_name=parent_name,
+                        parent_kind=current_parent_kind,
+                        parent_name=current_parent_name,
                         source=child.span,
                         properties=tuple(properties),
                     )
                 )
-                self.collect(child, parent_kind=keyword, parent_name=child.name)
+                frames.append((child, matched, child.name, 0))
             else:
-                self.collect(child, parent_kind=parent_kind, parent_name=parent_name)
+                frames.append((child, current_parent_kind, current_parent_name, 0))
 
 
 class _SnapshotBuilder:
     __slots__ = (
-        "_diagnostics",
         "_model",
         "_model_source",
         "_read_only",
-        "_relationship_keys",
         "_relationships",
         "_table_accumulators",
         "_table_order",
     )
 
     def __init__(self) -> None:
-        self._diagnostics: list[Diagnostic] = []
         self._model = SemanticModel()
         self._model_source: SourceRef | None = None
         self._table_accumulators: dict[str, _TableAccumulator] = {}
         self._table_order: list[str] = []
         self._relationships: list[Relationship] = []
-        self._relationship_keys: dict[str, SourceRef | None] = {}
         self._read_only: list[ReadOnlyObject] = []
 
-    def build(self, documents: Iterable[TmdlDocument]) -> tuple[Snapshot, tuple[Diagnostic, ...]]:
+    def build(self, documents: Iterable[TmdlDocument]) -> Snapshot:
         document_tuple = tuple(documents)
         for document in document_tuple:
             for node in document.nodes:
@@ -325,14 +303,13 @@ class _SnapshotBuilder:
             )
             for accumulator in (self._table_accumulators[key] for key in self._table_order)
         )
-        snapshot = Snapshot(
+        return Snapshot(
             model=self._model,
             tables=tables,
             relationships=tuple(self._relationships),
             read_only_objects=tuple(self._read_only),
             document_ids=tuple(document.document_id for document in document_tuple),
         )
-        return snapshot, tuple(self._diagnostics)
 
     def _apply_root(self, node: TmdlNode, document_id: DocumentId) -> None:
         keyword = (node.keyword or "").casefold()
@@ -345,7 +322,7 @@ class _SnapshotBuilder:
         elif keyword in _TYPED_READ_ONLY_TOP_LEVEL:
             self._append_read_only(node, document_id, keyword)
         else:
-            _ReadOnlyCollector(document_id, self._diagnostics, self._read_only).collect(
+            _ReadOnlyCollector(document_id, self._read_only).collect(
                 node,
                 parent_kind=None,
                 parent_name=None,
@@ -357,7 +334,7 @@ class _SnapshotBuilder:
         document_id: DocumentId,
         keyword: str,
     ) -> None:
-        properties, _ = _collect_node_properties(node, self._diagnostics)
+        properties, _ = _collect_node_properties(node)
         self._read_only.append(
             ReadOnlyObject(
                 kind=_TYPED_READ_ONLY_TOP_LEVEL[keyword],
@@ -370,19 +347,8 @@ class _SnapshotBuilder:
 
     def _apply_model(self, node: TmdlNode, document_id: DocumentId) -> None:
         if self._model.document_id is not None:
-            related = (self._model_source,) if self._model_source is not None else ()
-            self._diagnostics.append(
-                Diagnostic(
-                    id=_DUPLICATE_DECLARATION,
-                    severity=Severity.ERROR,
-                    message="The model declaration is declared more than once.",
-                    hint="Declare 'model' only once.",
-                    source=node.span,
-                    related_sources=related,
-                )
-            )
             return
-        properties, _ = _collect_node_properties(node, self._diagnostics)
+        properties, _ = _collect_node_properties(node)
         self._model = SemanticModel(
             name=node.name,
             culture=_property_text(node, "culture") or _property_text(node, "cultureInfo"),
@@ -394,68 +360,30 @@ class _SnapshotBuilder:
         self._model_source = node.span
 
     def _apply_relationship(self, node: TmdlNode, document_id: DocumentId) -> None:
-        relationship = self._build_relationship(node, document_id)
-        if relationship is None:
-            return
-        key = relationship.identifier.key
-        if key in self._relationship_keys:
-            first = self._relationship_keys[key]
-            self._diagnostics.append(
-                Diagnostic(
-                    id=_DUPLICATE_DECLARATION,
-                    severity=Severity.ERROR,
-                    message=(
-                        f"Relationship '{relationship.identifier.value}' is declared "
-                        "more than once."
-                    ),
-                    hint="Relationship identifiers must be unique.",
-                    source=node.span,
-                    related_sources=(first,) if first is not None else (),
-                )
-            )
-            return
-        self._relationship_keys[key] = node.span
-        self._relationships.append(relationship)
-
-    def _build_relationship(
-        self,
-        node: TmdlNode,
-        document_id: DocumentId,
-    ) -> Relationship | None:
         if node.name is None:
-            return None
+            return
         from_text = _property_text(node, "fromColumn")
         to_text = _property_text(node, "toColumn")
         from_column = parse_qualified_name(from_text) if from_text is not None else None
         to_column = parse_qualified_name(to_text) if to_text is not None else None
         if from_column is None or to_column is None:
-            self._diagnostics.append(
-                Diagnostic(
-                    id=_MISSING_ENDPOINT,
-                    severity=Severity.ERROR,
-                    message=(
-                        f"Relationship '{node.name.value}' is missing a valid fromColumn or "
-                        "toColumn."
-                    ),
-                    hint="Set fromColumn and toColumn to qualified Table.Column references.",
-                    source=node.span,
-                )
-            )
-            return None
-        properties, _ = _collect_node_properties(node, self._diagnostics)
+            return
+        properties, _ = _collect_node_properties(node)
         active = _bool_value(node, "isActive")
-        return Relationship(
-            identifier=node.name,
-            from_column=from_column,
-            to_column=to_column,
-            is_active=True if active is None else active,
-            cross_filtering_behavior=_property_text(node, "crossFilteringBehavior"),
-            from_cardinality=_property_text(node, "fromCardinality"),
-            to_cardinality=_property_text(node, "toCardinality"),
-            description=_description(node),
-            source=node.span,
-            document_id=document_id,
-            properties=tuple(properties),
+        self._relationships.append(
+            Relationship(
+                identifier=node.name,
+                from_column=from_column,
+                to_column=to_column,
+                is_active=True if active is None else active,
+                cross_filtering_behavior=_property_text(node, "crossFilteringBehavior"),
+                from_cardinality=_property_text(node, "fromCardinality"),
+                to_cardinality=_property_text(node, "toCardinality"),
+                description=_description(node),
+                source=node.span,
+                document_id=document_id,
+                properties=tuple(properties),
+            )
         )
 
     def _apply_table(self, node: TmdlNode, document_id: DocumentId) -> None:
@@ -473,9 +401,13 @@ class _SnapshotBuilder:
             )
             self._table_accumulators[key] = accumulator
             self._table_order.append(key)
+        else:
+            if accumulator.description is None:
+                accumulator.description = _description(node)
+            if _bool_value(node, "isHidden") is True:
+                accumulator.is_hidden = True
         properties, seen = _collect_node_properties(
             node,
-            self._diagnostics,
             existing_keys=accumulator.property_keys,
         )
         accumulator.property_keys = seen
@@ -483,9 +415,9 @@ class _SnapshotBuilder:
         for child in node.children:
             if child.kind is NodeKind.DECLARATION:
                 self._apply_table_child(accumulator, child, document_id)
-        _ReadOnlyCollector(document_id, self._diagnostics, self._read_only).collect(
+        _ReadOnlyCollector(document_id, self._read_only).collect(
             node,
-            parent_kind="table",
+            parent_kind=ReadOnlyKind.TABLE,
             parent_name=node.name,
         )
 
@@ -507,23 +439,9 @@ class _SnapshotBuilder:
         child: TmdlNode,
         document_id: DocumentId,
     ) -> None:
-        if child.name is None:
+        if child.name is None or child.name.key in accumulator.column_keys:
             return
-        if child.name.key in accumulator.column_keys:
-            self._diagnostics.append(
-                Diagnostic(
-                    id=_DUPLICATE_CHILD,
-                    severity=Severity.ERROR,
-                    message=(
-                        f"Duplicate column '{child.name.value}' in table "
-                        f"'{accumulator.name.value}'."
-                    ),
-                    hint="Remove one of the duplicate column declarations.",
-                    source=child.span,
-                )
-            )
-            return
-        column = _build_column(child, accumulator.name, document_id, self._diagnostics)
+        column = _build_column(child, accumulator.name, document_id)
         if column is not None:
             accumulator.column_keys.add(child.name.key)
             accumulator.columns.append(column)
@@ -534,30 +452,14 @@ class _SnapshotBuilder:
         child: TmdlNode,
         document_id: DocumentId,
     ) -> None:
-        if child.name is None:
+        if child.name is None or child.name.key in accumulator.measure_keys:
             return
-        if child.name.key in accumulator.measure_keys:
-            self._diagnostics.append(
-                Diagnostic(
-                    id=_DUPLICATE_CHILD,
-                    severity=Severity.ERROR,
-                    message=(
-                        f"Duplicate measure '{child.name.value}' in table "
-                        f"'{accumulator.name.value}'."
-                    ),
-                    hint="Remove one of the duplicate measure declarations.",
-                    source=child.span,
-                )
-            )
-            return
-        measure = _build_measure(child, accumulator.name, document_id, self._diagnostics)
+        measure = _build_measure(child, accumulator.name, document_id)
         if measure is not None:
             accumulator.measure_keys.add(child.name.key)
             accumulator.measures.append(measure)
 
 
-def build_snapshot(
-    documents: Iterable[TmdlDocument],
-) -> tuple[Snapshot, tuple[Diagnostic, ...]]:
+def build_snapshot(documents: Iterable[TmdlDocument]) -> Snapshot:
     """Merge parsed documents in deterministic order into a best-effort snapshot."""
     return _SnapshotBuilder().build(documents)

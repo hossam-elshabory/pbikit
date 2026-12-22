@@ -25,6 +25,7 @@ __all__ = [
     "canonical_ref_kind",
     "parse_name",
     "parse_text_value",
+    "ref_declaration_keywords",
 ]
 
 IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*")
@@ -254,6 +255,8 @@ EXPRESSION_PROPERTY_LANGUAGES: Mapping[str, ExpressionLanguage] = {
     "pollingexpression": ExpressionLanguage.M,
     "linguisticmetadata": ExpressionLanguage.JSON,
     "extendedproperty": ExpressionLanguage.JSON,
+    "detailrowsdefinition": ExpressionLanguage.DAX,
+    "datacoveragedefinition": ExpressionLanguage.DAX,
 }
 
 
@@ -270,6 +273,16 @@ def canonical_property(raw: str) -> str | None:
 def canonical_ref_kind(raw: str) -> str | None:
     """Return canonical ref kind or ``None`` when unknown."""
     return REF_KINDS.get(raw.casefold())
+
+
+def ref_declaration_keywords(raw: str) -> frozenset[str]:
+    """Return declaration keywords a ref kind can point at."""
+    canonical = canonical_ref_kind(raw)
+    if canonical is None:
+        return frozenset({raw.casefold()})
+    if canonical.casefold() == "cultureinfo":
+        return frozenset({"culture", "cultureinfo"})
+    return frozenset({canonical.casefold()})
 
 
 def expression_language_for_property(key: str) -> ExpressionLanguage:
@@ -346,8 +359,17 @@ def _parse_quoted_name(text: str, quote: str) -> ParsedName:
             rest_start = index + 1
             while rest_start < len(text) and text[rest_start] in " \t":
                 rest_start += 1
+            decoded = "".join(chars)
+            if decoded == "":
+                return ParsedName(
+                    name=None,
+                    raw=raw,
+                    consumed=index + 1,
+                    rest_start=rest_start,
+                    problem="empty-name",
+                )
             return ParsedName(
-                name=ObjectName(value="".join(chars), raw=raw),
+                name=ObjectName(value=decoded, raw=raw),
                 raw=raw,
                 consumed=index + 1,
                 rest_start=rest_start,

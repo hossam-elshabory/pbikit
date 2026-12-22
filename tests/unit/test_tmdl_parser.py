@@ -16,9 +16,7 @@ SNIPPET_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "snippets" / "t
 def _load(name: str) -> tuple[ParsedTmdl, bytes]:
     path = SNIPPET_DIR / name
     data = path.read_bytes()
-    parsed, extra = read_tmdl(DocumentId(name), data)
-    parsed = ParsedTmdl(document=parsed.document, diagnostics=(*parsed.diagnostics, *extra))
-    return parsed, data
+    return read_tmdl(DocumentId(name), data), data
 
 
 def _diagnostic_ids(parsed: ParsedTmdl) -> list[str]:
@@ -58,8 +56,8 @@ def test_parser_preserves_lf_crlf_bom_and_missing_final_newline() -> None:
         "no_final_newline": base.rstrip("\n").encode("utf-8"),
     }
     for name, data in variants.items():
-        parsed, extra = read_tmdl(DocumentId(f"{name}.tmdl"), data)
-        assert not extra
+        parsed = read_tmdl(DocumentId(f"{name}.tmdl"), data)
+        assert not parsed.diagnostics
         assert parsed.document.to_bytes() == data
         assert parsed.document.has_bom is (name == "bom")
         assert parsed.document.has_final_newline is (name != "no_final_newline")
@@ -216,9 +214,9 @@ def test_hard_syntax_failures_emit_documented_diagnostics(
 def test_unsupported_encoding_fails_closed() -> None:
     vietnamese_text = "table T\n\tcolumn A\n"
     utf16 = b"\xff\xfe" + vietnamese_text.encode("utf-16-le")
-    parsed, diagnostics = read_tmdl(DocumentId("tables/Bad.tmdl"), utf16)
+    parsed = read_tmdl(DocumentId("tables/Bad.tmdl"), utf16)
     assert parsed.document.to_bytes() == b""
-    encoding = [item for item in diagnostics if item.id == "tmdl.encoding.unsupported"]
+    encoding = [item for item in parsed.diagnostics if item.id == "tmdl.encoding.unsupported"]
     assert len(encoding) == 1
     assert encoding[0].severity is Severity.ERROR
     assert encoding[0].hint is not None
@@ -234,3 +232,52 @@ def test_source_ref_offsets_map_to_code_points_and_crlf_counts_once() -> None:
     assert error.source.start_line == 3
     assert error.source.start_column == 17
     assert text[error.source.start : error.source.end].startswith('"unterminated')
+
+
+def test_changed_property_bare_declaration_with_default_property_is_valid() -> None:
+    text = "table T\n\tcolumn A\n\t\tchangedProperty = IsHidden\n"
+    parsed = parse_tmdl(DocumentId("T.tmdl"), text)
+
+    assert not [item for item in parsed.diagnostics if item.severity is Severity.ERROR]
+    table = next(node for node in parsed.document.nodes if node.kind is NodeKind.DECLARATION)
+    column = next(
+        child for child in table.children if child.name is not None and child.name.value == "A"
+    )
+    changed = next(child for child in column.children if child.keyword == "changedProperty")
+    assert changed.name is None
+    assert changed.value == "IsHidden"
+
+
+def test_empty_quoted_name_fails_closed_without_raising() -> None:
+    parsed = parse_tmdl(DocumentId("T.tmdl"), "table ''\n")
+
+    errors = [item for item in parsed.diagnostics if item.severity is Severity.ERROR]
+    assert [item.id for item in errors] == ["tmdl.syntax.unclosed-quote"]
+    assert "empty" in errors[0].message.lower()
+
+
+def test_detail_rows_definition_is_parsed_as_an_indented_expression_property() -> None:
+    text = "table T\n\tmeasure M = 1\n\t\tdetailRowsDefinition =\n\t\t\t\tDETAILROWS([M])\n"
+    parsed = parse_tmdl(DocumentId("T.tmdl"), text)
+
+    assert not [item for item in parsed.diagnostics if item.severity is Severity.ERROR]
+    assert not [item for item in parsed.diagnostics if item.id == "tmdl.legacy-delimiter"]
+    table = next(node for node in parsed.document.nodes if node.kind is NodeKind.DECLARATION)
+    measure = next(
+        child for child in table.children if child.name is not None and child.name.value == "M"
+    )
+    property_node = measure.find_property("detailRowsDefinition")
+    assert property_node is not None
+    assert property_node.expression is not None
+    assert property_node.expression.form is ExpressionForm.INDENTED
+    assert property_node.expression.language is ExpressionLanguage.DAX
+    assert property_node.expression.value == "DETAILROWS([M])"
+
+
+def test_utf16_without_bom_is_rejected_as_unsupported_encoding() -> None:
+    data = "table T\n\tcolumn A\n".encode("utf-16-le")
+    parsed = read_tmdl(DocumentId("T.tmdl"), data)
+
+    ids = [item.id for item in parsed.diagnostics]
+    assert ids == ["tmdl.encoding.unsupported"]
+    assert parsed.document.to_bytes() == b""

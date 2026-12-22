@@ -10,6 +10,7 @@ from pdikit.adapters.tmdl.syntax import (
     BARE_DECLARATION_KEYWORDS,
     COLON_PROPERTY,
     EQUALS_PROPERTY,
+    EXPRESSION_PROPERTY_LANGUAGES,
     IDENTIFIER,
     REF_KIND,
     REF_PREFIX,
@@ -24,7 +25,7 @@ from pdikit.adapters.tmdl.syntax import (
     parse_name,
     parse_text_value,
 )
-from pdikit.domain.diagnostics import Diagnostic
+from pdikit.domain.diagnostics import DetailValue, Diagnostic
 from pdikit.domain.document import (
     DescriptionBlock,
     IndentStyle,
@@ -136,7 +137,7 @@ def _split_lines(text: str) -> tuple[TmdlLine, ...]:
 def read_tmdl(
     document_id: DocumentId,
     data: bytes,
-) -> tuple[ParsedTmdl, tuple[Diagnostic, ...]]:
+) -> ParsedTmdl:
     """Decode UTF-8 bytes (optional BOM) and scan one TMDL document.
 
     Unsupported encodings return a fail-closed diagnostic and an empty placeholder
@@ -147,25 +148,46 @@ def read_tmdl(
     try:
         text = payload.decode("utf-8")
     except UnicodeDecodeError as exc:
-        empty = parse_tmdl(document_id, "", has_bom=False)
-        diagnostic = Diagnostic(
-            id=_HARD_ENCODING,
-            severity=Severity.ERROR,
-            message="The TMDL file is not valid UTF-8.",
-            hint="Save the file as UTF-8 (with or without a BOM).",
-            source=SourceRef(
-                document=document_id,
-                start=0,
-                end=0,
-                start_line=1,
-                start_column=1,
-                end_line=1,
-                end_column=1,
-            ),
-            details=(("byte_offset", exc.start),),
+        return _encoding_failure(
+            document_id,
+            "The TMDL file is not valid UTF-8.",
+            ("byte_offset", exc.start),
         )
-        return empty, (diagnostic,)
-    return parse_tmdl(document_id, text, has_bom=has_bom), ()
+    if "\x00" in text:
+        return _encoding_failure(
+            document_id,
+            "The TMDL file contains NUL bytes and is not supported UTF-8 text.",
+            ("character_offset", text.index("\x00")),
+        )
+    return parse_tmdl(document_id, text, has_bom=has_bom)
+
+
+def _encoding_failure(
+    document_id: DocumentId,
+    message: str,
+    detail: tuple[str, int],
+) -> ParsedTmdl:
+    empty = parse_tmdl(document_id, "", has_bom=False)
+    diagnostic = Diagnostic(
+        id=_HARD_ENCODING,
+        severity=Severity.ERROR,
+        message=message,
+        hint="Save the file as UTF-8 (with or without a BOM).",
+        source=SourceRef(
+            document=document_id,
+            start=0,
+            end=0,
+            start_line=1,
+            start_column=1,
+            end_line=1,
+            end_column=1,
+        ),
+        details=(detail,),
+    )
+    return ParsedTmdl(
+        document=empty.document,
+        diagnostics=(*empty.diagnostics, diagnostic),
+    )
 
 
 def parse_tmdl(
@@ -275,7 +297,7 @@ class _Parser:
         start: int,
         end: int | None = None,
         hint: str | None = None,
-        details: tuple[tuple[str, str | int | float | bool | None], ...] = (),
+        details: tuple[tuple[str, DetailValue], ...] = (),
     ) -> None:
         self._diagnostics.append(
             Diagnostic(
@@ -306,7 +328,7 @@ class _Parser:
             return index + 1
         rest_start = self._token_start(line)
         rest = self._rest(line)
-        depth = self._structural_depth(line, rest_start)
+        depth = self._structural_depth(line)
         if rest.startswith("///"):
             return self._handle_description_block(index, depth)
         if rest.startswith(("//", "--")):
@@ -322,8 +344,7 @@ class _Parser:
             return self._stack[-1][0] + 1
         return 0
 
-    def _structural_depth(self, line: TmdlLine, token_start: int) -> int:
-        del token_start
+    def _structural_depth(self, line: TmdlLine) -> int:
         prefix = line.indent
         if prefix == "":
             return 0
@@ -488,9 +509,7 @@ class _Parser:
         if after == "":
             return True
         if after.startswith("="):
-            return canonical_keyword_value in BARE_DECLARATION_KEYWORDS or (
-                canonical_keyword_value == "changedProperty"
-            )
+            return canonical_keyword_value in BARE_DECLARATION_KEYWORDS
         return True
 
     def _handle_comment(self, index: int, depth: int, rest_start: int, rest: str) -> int:
@@ -620,6 +639,15 @@ class _Parser:
                 end=line_end,
                 hint="Add an object name after the declaration keyword.",
             )
+        elif parsed.problem == "empty-name":
+            self._diagnose(
+                _HARD_UNCLOSED_QUOTE,
+                Severity.ERROR,
+                "Object name must not be empty.",
+                start=name_start,
+                end=line_end,
+                hint="Provide a non-empty object name.",
+            )
 
     def _diagnose_legacy_quoting(
         self,
@@ -703,7 +731,7 @@ class _Parser:
             return self._handle_declaration(index, depth, rest_start, rest)
         equals = EQUALS_PROPERTY.match(rest)
         if equals is not None:
-            return self._handle_equals_property(index, depth, rest_start, rest, equals)
+            return self._handle_equals_property(index, depth, rest_start, equals)
         if canonical is None and after_stripped == "":
             next_nonblank = self._next_nonblank(index + 1)
             if next_nonblank is not None and self._peek_depth(self._lines[next_nonblank]) > depth:
@@ -750,7 +778,17 @@ class _Parser:
                     end=line.content_end,
                     hint="Add an object name after the declaration keyword.",
                 )
-            return self._finish_declaration(index, depth, node)
+            return self._finish_declaration(index, node)
+        if name_segment.startswith("=") and canonical in BARE_DECLARATION_KEYWORDS:
+            equals_offset = keyword_end + ws_len
+            next_index = self._apply_default_property(
+                node,
+                index,
+                depth,
+                equals_offset,
+                name_segment[1:],
+            )
+            return self._finish_declaration(index, node, next_index=next_index)
         parsed = parse_name(name_segment)
         self._report_name_problems(parsed, name_start, line.content_end)
         if name_segment.startswith('"'):
@@ -776,8 +814,8 @@ class _Parser:
                 remainder_start,
                 remainder[1:],
             )
-            return self._finish_declaration(index, depth, node, next_index=next_index)
-        return self._finish_declaration(index, depth, node)
+            return self._finish_declaration(index, node, next_index=next_index)
+        return self._finish_declaration(index, node)
 
     def _check_keyword_casing(
         self,
@@ -835,7 +873,6 @@ class _Parser:
     def _finish_declaration(
         self,
         index: int,
-        depth: int,
         node: _BuildNode,
         *,
         next_index: int | None = None,
@@ -845,7 +882,7 @@ class _Parser:
             indent = self._pending_description_indent
             self._pending_description = None
             self._pending_description_indent = ""
-            if indent == self._lines[index].indent and depth >= 0:
+            if indent == self._lines[index].indent:
                 node.description = block
                 node.start = min(node.start, block.span.start)
             else:
@@ -865,31 +902,15 @@ class _Parser:
         index: int,
         depth: int,
         rest_start: int,
-        rest: str,
         match: Match[str],
     ) -> int:
-        del rest
         line = self._lines[index]
         key_raw = match.group(1)
         rhs = match.group(2)
         key_start = rest_start
-        key_offset = rest_start + match.start(1)
         rhs_offset = rest_start + match.start(2)
-        del key_offset
         language = expression_language_for_property(key_raw)
-        is_expression = key_raw.casefold() in {
-            "source",
-            "query",
-            "expression",
-            "formatstringdefinition",
-            "targetexpression",
-            "statusexpression",
-            "trendexpression",
-            "filterexpression",
-            "sourceexpression",
-            "pollingexpression",
-            "linguisticmetadata",
-        }
+        is_expression = key_raw.casefold() in EXPRESSION_PROPERTY_LANGUAGES
         node = _BuildNode(
             kind=NodeKind.PROPERTY,
             depth=depth,
@@ -1067,7 +1088,6 @@ class _Parser:
             if stripped.startswith("```"):
                 if stripped == "```":
                     return self._parse_fence(
-                        header_index=header_index,
                         opening_index=header_index,
                         opening_offset=offset_rhs,
                         language=language,
@@ -1112,7 +1132,6 @@ class _Parser:
         next_rest = self._rest(next_line)
         if next_rest.strip() == "```":
             return self._parse_fence(
-                header_index=header_index,
                 opening_index=next_nonblank,
                 opening_offset=self._token_start(next_line),
                 language=language,
@@ -1176,12 +1195,10 @@ class _Parser:
     def _parse_fence(
         self,
         *,
-        header_index: int,
         opening_index: int,
         opening_offset: int,
         language: ExpressionLanguage,
     ) -> tuple[Expression, int]:
-        del header_index
         opening_line = self._lines[opening_index]
         close_index: int | None = None
         for cursor in range(opening_index + 1, len(self._lines)):
@@ -1233,7 +1250,23 @@ class _Parser:
         return expression, next_index
 
     def _freeze(self, node: _BuildNode) -> TmdlNode:
-        children = tuple(self._freeze(child) for child in node.children)
+        frames: list[tuple[_BuildNode, int, list[TmdlNode]]] = [(node, 0, [])]
+        frozen: TmdlNode | None = None
+        while frames:
+            current, child_index, children = frames[-1]
+            if child_index < len(current.children):
+                child = current.children[child_index]
+                frames[-1] = (current, child_index + 1, children)
+                frames.append((child, 0, []))
+                continue
+            frozen = self._make_node(current, tuple(children))
+            frames.pop()
+            if frames:
+                frames[-1][2].append(frozen)
+        assert frozen is not None  # noqa: S101 - roots always produce one node
+        return frozen
+
+    def _make_node(self, node: _BuildNode, children: tuple[TmdlNode, ...]) -> TmdlNode:
         full_end = node.end
         for child in children:
             full_end = max(full_end, child.full_span.end)
