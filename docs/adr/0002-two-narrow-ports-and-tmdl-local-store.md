@@ -1,0 +1,7 @@
+# Two narrow ports, a TMDL-local ModelStore, and no generic backend abstraction
+
+pdikit v1 exposes exactly two Protocol ports — `ModelStore` and `DaxAnalyzer` — and keeps `ModelStore` explicitly local-TMDL with a file-text `ChangePlan`, rather than designing a backend-neutral change model, renderer port, rule engine, or capability flags for the live backends and report authoring that are out of scope. Application use cases stay plain typed functions, rules stay a static tuple, and rendering/exit mapping stay pure functions, because speculative abstractions would widen the small v1 surface for adapters that do not exist yet; a future Desktop/XMLA/Fabric backend or PBIR capability can add its own adapter family or split the port when that second real implementation arrives.
+
+**Considered Options**: a generic backend-neutral repository/change model with capability flags; a `Renderer`/`RuleEngine`/`Clock`/`FileSystem` port for every boundary; designing for a future live backend or report surface now.
+
+**Consequences**: `ChangePlan` remains file-text–shaped in v1; a future live backend may introduce its own change model or narrower ports rather than reusing `ChangePlan` unchanged. Full DAX AST/Lark work swaps the `adapters/dax` implementation behind the existing `DaxAnalyzer` signature; PBIR authoring arrives as a separate neighboring capability with its own domain, use cases, and adapters, reusing only CLI, envelope, diagnostic, and safe-write conventions.

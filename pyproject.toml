@@ -1,0 +1,117 @@
+[build-system]
+requires = ["uv_build>=0.14,<0.15"]
+build-backend = "uv_build"
+
+[project]
+name = "pdikit"
+version = "0.1.0"
+description = "Local CLI for authoring Power BI TMDL semantic models"
+readme = "README.md"
+requires-python = ">=3.14"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Mudassir", email = "mir.mudassir1@gmail.com" }]
+maintainers = [{ name = "Mudassir", email = "mir.mudassir1@gmail.com" }]
+keywords = ["power-bi", "tmdl", "dax", "semantic-model", "cli", "ai-agent"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: Office/Business",
+    "Typing :: Typed",
+]
+dependencies = [
+    "click>=8.5,<9",
+    "rich>=15,<16",
+    "pydantic>=2.14,<3",
+    "structlog>=26.1,<27",
+    "pyyaml>=6.0,<7",
+]
+
+[project.urls]
+Homepage = "https://github.com/mudassir09/pdikit"
+Repository = "https://github.com/mudassir09/pdikit"
+Issues = "https://github.com/mudassir09/pdikit/issues"
+Changelog = "https://github.com/mudassir09/pdikit/blob/main/CHANGELOG.md"
+"Security Policy" = "https://github.com/mudassir09/pdikit/security/policy"
+
+[project.scripts]
+pdikit = "pdikit.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2,<10",
+    "pytest-cov>=7.1,<8",
+    "coverage>=7.18,<8",
+    "ty>=1.5,<2",
+    "ruff>=0.17,<0.18",
+    "pre-commit>=4.7,<5",
+    "types-PyYAML>=6.0",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    "COM812",
+    "CPY001",
+    "D100",
+    "D101",
+    "D102",
+    "D103",
+    "D104",
+    "D105",
+    "D107",
+    "D203",
+    "D213",
+    "ISC001",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["INP001", "PLR2004", "S101", "S603"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ty.environment]
+python-version = "3.14"
+
+[tool.ty.rules]
+all = "error"
+
+[tool.semantic_release]
+commit_parser = "conventional"
+tag_format = "v{version}"
+allow_zero_version = false
+version_toml = ["pyproject.toml:project.version"]
+version_variables = [
+    "src/pdikit/skills/pdikit/SKILL.md:metadata.pdikit.skill-version:nf",
+    "src/pdikit/skills/pdikit/SKILL.md:metadata.pdikit.min-cli-version:nf",
+    "src/pdikit/skills/pdikit-measure-authoring/SKILL.md:metadata.pdikit.skill-version:nf",
+    "src/pdikit/skills/pdikit-measure-authoring/SKILL.md:metadata.pdikit.min-cli-version:nf",
+    "src/pdikit/skills/pdikit-model-editing/SKILL.md:metadata.pdikit.skill-version:nf",
+    "src/pdikit/skills/pdikit-model-editing/SKILL.md:metadata.pdikit.min-cli-version:nf",
+    "src/pdikit/skills/pdikit-model-validation/SKILL.md:metadata.pdikit.skill-version:nf",
+    "src/pdikit/skills/pdikit-model-validation/SKILL.md:metadata.pdikit.min-cli-version:nf",
+]
+build_command = 'uv lock --upgrade-package "$PACKAGE_NAME" && git add uv.lock && uv build'
+
+[tool.semantic_release.commit_parser_options]
+parse_squash_commits = true
+ignore_merge_commits = true
+
+[tool.semantic_release.changelog]
+mode = "update"
+
+[tool.semantic_release.changelog.default_templates]
+changelog_file = "CHANGELOG.md"
+
+[tool.semantic_release.remote]
+type = "github"

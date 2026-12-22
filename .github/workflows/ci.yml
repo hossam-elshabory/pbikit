@@ -1,0 +1,131 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pr-title:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    steps:
+      - uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            perf
+            chore
+            docs
+            refactor
+            test
+            ci
+            build
+            style
+
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+          enable-cache: true
+      - name: Sync locked dependencies
+        run: uv sync --locked --group dev
+      - name: Check lockfile
+        run: uv lock --check
+      - name: Ruff format check
+        run: uv run ruff format --check
+      - name: Ruff check
+        run: uv run ruff check
+      - name: Type check
+        run: uv run ty check
+      - name: Build sdist and wheel
+        run: uv build
+      - name: Upload dist
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/*
+
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.14", "3.15"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ matrix.python-version }}
+          enable-cache: true
+      - name: Sync locked dependencies
+        run: uv sync --locked --group dev
+      - name: Run tests
+        run: uv run pytest -q
+
+  package:
+    needs: quality
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+          enable-cache: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - name: Smoke test built wheel in clean venv
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv venv --python 3.14 .venv-clean
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            python_path=".venv-clean/Scripts/python.exe"
+            pdikit=".venv-clean/Scripts/pdikit.exe"
+          else
+            python_path=".venv-clean/bin/python"
+            pdikit=".venv-clean/bin/pdikit"
+          fi
+          uv pip install --python "$python_path" dist/*.whl
+          "$pdikit" --version
+          "$pdikit" skills validate
+          model_path=$(find tests/fixtures/models -name model.tmdl -print -quit)
+          "$pdikit" model inspect --model "$model_path" --json
+
+  audit:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+          enable-cache: true
+      - name: Sync locked dependencies
+        run: uv sync --locked --group dev
+      - name: Audit locked environment
+        run: uvx pip-audit --path .venv
