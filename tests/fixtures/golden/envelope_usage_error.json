@@ -9,6 +9,7 @@
     "message": "No such command 'nope'.",
     "hint": "Run 'pdikit --help' to see available commands.",
     "details": null,
-    "location": null
+    "location": null,
+    "diagnostics": null
   }
 }

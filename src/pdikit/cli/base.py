@@ -1,8 +1,5 @@
 """Custom Click command/group classes for pdikit error and JSON handling."""
 
-# Click's public overrides use positional boolean flags by API contract.
-# ruff: noqa: FBT001, FBT002
-
 from __future__ import annotations
 
 import sys
@@ -10,7 +7,16 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, NoReturn, overload, override
 
 import click
-from click.exceptions import BadParameter, MissingParameter, NoSuchOption, UsageError
+from click.exceptions import (
+    BadArgumentUsage,
+    BadOptionUsage,
+    BadParameter,
+    MissingParameter,
+    NoArgsIsHelpError,
+    NoSuchCommand,
+    NoSuchOption,
+    UsageError,
+)
 
 from pdikit.cli.render import (
     envelope_failure,
@@ -77,6 +83,10 @@ def canonical_command_path(ctx: Context | None) -> str | None:
     return " ".join(names[1:])
 
 
+def _argv_requests_json(args: Sequence[str]) -> bool:
+    return any(arg == "--json" or arg.startswith("--json=") for arg in args)
+
+
 def _make_context(
     command: click.Command,
     info_name: str | None,
@@ -84,15 +94,19 @@ def _make_context(
     parent: Context | None,
     extra: dict[str, object],
 ) -> Context:
-    json_requested_in_args = "--json" in args
-    ctx = click.Command.make_context(command, info_name, args, parent=parent, **extra)
+    json_requested_in_args = _argv_requests_json(args)
+    try:
+        ctx = click.Command.make_context(command, info_name, args, parent=parent, **extra)
+    except UsageError as exc:
+        if exc.ctx is None:
+            exc.ctx = click.Context(command, parent=parent, info_name=info_name)
+        raise
     if ctx.parent is None:
         ctx.meta[_JSON_META_KEY] = json_requested_in_args
     return ctx
 
 
-def _invoke(command: click.Command, ctx: Context, call: Callable[[], object]) -> object:
-    del command
+def _invoke(ctx: Context, call: Callable[[], object]) -> object:
     command_path = canonical_command_path(ctx)
     if command_path is not None:
         _logger.debug("command_invoked", command=command_path)
@@ -111,24 +125,21 @@ def _invoke(command: click.Command, ctx: Context, call: Callable[[], object]) ->
 
 
 def _classify_usage_error(exc: UsageError) -> str:
-    message = exc.format_message()
     if isinstance(exc, NoSuchOption):
         code = "cli.usage.bad-option"
+    elif isinstance(exc, NoSuchCommand):
+        code = "cli.usage.unknown-command"
+    elif isinstance(exc, NoArgsIsHelpError):
+        code = "cli.usage.no-command"
     elif isinstance(exc, MissingParameter):
         code = "cli.usage.missing-option"
-    elif isinstance(exc, BadParameter):
-        code = "cli.usage.invalid-value"
-    elif message.startswith("No such command"):
-        code = "cli.usage.unknown-command"
-    elif message.startswith("Missing command"):
-        code = "cli.usage.no-command"
-    elif message.startswith("No such option"):
-        code = "cli.usage.bad-option"
-    elif message.startswith("Invalid value"):
-        code = "cli.usage.invalid-value"
-    elif message.startswith("Option") and "requires an argument" in message:
-        code = "cli.usage.missing-option"
-    elif message.startswith("Got unexpected extra argument"):
+    elif isinstance(exc, BadOptionUsage):
+        code = (
+            "cli.usage.missing-option"
+            if "requires an argument" in exc.format_message()
+            else "cli.usage.bad-option"
+        )
+    elif isinstance(exc, (BadArgumentUsage, BadParameter)):
         code = "cli.usage.invalid-value"
     else:
         code = "cli.usage.bad-option"
@@ -172,7 +183,7 @@ def _log_internal_failure(exc: BaseException | None) -> None:
 
 def _main(invocation: _MainInvocation) -> object:
     raw_args = list(sys.argv[1:] if invocation.args is None else invocation.args)
-    json_mode = "--json" in raw_args
+    json_mode = _argv_requests_json(raw_args)
     try:
         result = click.Command.main(
             invocation.command,
@@ -256,7 +267,7 @@ class PdikitCommand(click.Command):
 
     @override
     def invoke(self, ctx: Context) -> object:
-        return _invoke(self, ctx, lambda: click.Command.invoke(self, ctx))
+        return _invoke(ctx, lambda: click.Command.invoke(self, ctx))
 
     @overload
     def main(
@@ -264,8 +275,8 @@ class PdikitCommand(click.Command):
         args: Sequence[str] | None = None,
         prog_name: str | None = None,
         complete_var: str | None = None,
-        standalone_mode: Literal[True] = True,
-        windows_expand_args: bool = True,
+        standalone_mode: Literal[True] = True,  # noqa: FBT002
+        windows_expand_args: bool = True,  # noqa: FBT001, FBT002
         **extra: object,
     ) -> NoReturn: ...
 
@@ -275,8 +286,8 @@ class PdikitCommand(click.Command):
         args: Sequence[str] | None = None,
         prog_name: str | None = None,
         complete_var: str | None = None,
-        standalone_mode: bool = ...,
-        windows_expand_args: bool = True,
+        standalone_mode: bool = ...,  # noqa: FBT001
+        windows_expand_args: bool = True,  # noqa: FBT001, FBT002
         **extra: object,
     ) -> object: ...
 
@@ -318,7 +329,7 @@ class PdikitGroup(click.Group):
 
     @override
     def invoke(self, ctx: Context) -> object:
-        return _invoke(self, ctx, lambda: click.Group.invoke(self, ctx))
+        return _invoke(ctx, lambda: click.Group.invoke(self, ctx))
 
     @overload
     def main(
@@ -326,8 +337,8 @@ class PdikitGroup(click.Group):
         args: Sequence[str] | None = None,
         prog_name: str | None = None,
         complete_var: str | None = None,
-        standalone_mode: Literal[True] = True,
-        windows_expand_args: bool = True,
+        standalone_mode: Literal[True] = True,  # noqa: FBT002
+        windows_expand_args: bool = True,  # noqa: FBT001, FBT002
         **extra: object,
     ) -> NoReturn: ...
 
@@ -337,8 +348,8 @@ class PdikitGroup(click.Group):
         args: Sequence[str] | None = None,
         prog_name: str | None = None,
         complete_var: str | None = None,
-        standalone_mode: bool = ...,
-        windows_expand_args: bool = True,
+        standalone_mode: bool = ...,  # noqa: FBT001
+        windows_expand_args: bool = True,  # noqa: FBT001, FBT002
         **extra: object,
     ) -> object: ...
 

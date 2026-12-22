@@ -25,12 +25,15 @@ def _json_result(args: tuple[str, ...], env: dict[str, str] | None = None) -> Re
     ("args", "command", "code"),
     [
         (("nope", "--json"), None, "cli.usage.unknown-command"),
+        (("--json=foo",), None, "cli.usage.bad-option"),
         (("--json", "nope"), None, "cli.usage.unknown-command"),
         (("measure", "add", "--no-such", "--json"), "measure add", "cli.usage.bad-option"),
         (("measure", "--json", "add", "--no-such"), "measure add", "cli.usage.bad-option"),
         (("--log-level", "not-a-level", "--json"), None, "cli.usage.invalid-value"),
         (("--json",), None, "cli.usage.no-command"),
         (("model", "--json"), "model", "cli.usage.no-command"),
+        (("--json", "measure", "add", "--model"), "measure add", "cli.usage.missing-option"),
+        (("measure", "add", "--json", "--model"), "measure add", "cli.usage.missing-option"),
     ],
 )
 def test_usage_errors_with_json_anywhere_emit_envelope_and_exit_2(
@@ -50,8 +53,15 @@ def test_usage_errors_with_json_anywhere_emit_envelope_and_exit_2(
     assert payload["data"] is None
     assert payload["warnings"] == []
     assert payload["error"]["code"] == code
-    assert "diagnostics" not in payload["error"]
-    assert set(payload["error"]) == {"code", "message", "hint", "details", "location"}
+    assert payload["error"]["diagnostics"] is None
+    assert set(payload["error"]) == {
+        "code",
+        "message",
+        "hint",
+        "details",
+        "location",
+        "diagnostics",
+    }
 
 
 def test_invalid_log_level_env_emits_config_error_envelope() -> None:
@@ -150,6 +160,7 @@ def test_internal_exception_maps_to_generic_json_error_exit_3() -> None:
         "hint": "Re-run with --log-level debug to inspect stderr logs.",
         "details": None,
         "location": None,
+        "diagnostics": None,
     }
     assert "runtime detail" not in result.stdout
     assert "Traceback" not in result.stdout
@@ -203,6 +214,7 @@ def test_pdikit_error_json_format_keeps_complete_error_shape() -> None:
             "start": {"line": 12, "column": 3, "offset": 184},
             "end": {"line": 12, "column": 22, "offset": 203},
         },
+        "diagnostics": None,
     }
 
 

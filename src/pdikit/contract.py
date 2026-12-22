@@ -117,10 +117,7 @@ class Error(BaseModel):
     hint: str | None = None
     details: dict[str, JsonValue] | None = None
     location: Location | None = None
-    diagnostics: tuple[Diagnostic, ...] | None = Field(
-        default=None,
-        exclude_if=lambda value: value is None,
-    )
+    diagnostics: tuple[Diagnostic, ...] | None = None
 
     @field_validator("code")
     @classmethod

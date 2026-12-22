@@ -51,14 +51,16 @@ _SENSITIVE_KEY_PARTS = (
     "api_key",
     "apikey",
     "authorization",
+    "auth",
     "cookie",
-    "environ",
+    "session",
+    "env",
     "tmdl",
     "dax",
     "expression",
     "content",
 )
-_SENSITIVE_EXACT_KEYS = {"env", "vars", "text", "source", "source_text", "raw", "raw_text"}
+_SENSITIVE_EXACT_KEYS = {"vars", "text", "source", "source_text", "raw", "raw_text"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,8 +195,8 @@ def configure_logging(level: str, *, json_output: bool) -> None:
             structlog.contextvars.merge_contextvars,
             structlog.stdlib.add_log_level,
             structlog.processors.TimeStamper(fmt="iso", utc=True),
-            redact_event,
             structlog.processors.format_exc_info,
+            redact_event,
             renderer,
         ],
         logger_factory=_logger_factory,
@@ -206,3 +208,7 @@ def configure_logging(level: str, *, json_output: bool) -> None:
 def get_logger(name: str = _LOCKED_LOGGER_NAME) -> structlog.stdlib.BoundLogger:
     """Return a structlog logger bound to the pdikit stderr configuration."""
     return structlog.stdlib.get_logger(name)
+
+
+# A safe stderr-only default keeps logs off stdout before the CLI configures them.
+configure_logging("warning", json_output=False)

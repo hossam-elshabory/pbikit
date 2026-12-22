@@ -118,7 +118,7 @@ def test_validation_failure_envelope_matches_golden() -> None:
     assert envelope.model_dump(mode="json") == _golden("envelope_validation_failure.json")
 
 
-def test_direct_error_omits_null_diagnostics_and_keeps_six_keys() -> None:
+def test_direct_error_keeps_six_complete_keys_with_null_diagnostics() -> None:
     error = Error(
         code="cli.usage.unknown-command",
         message="No such command 'nope'.",
@@ -133,6 +133,7 @@ def test_direct_error_omits_null_diagnostics_and_keeps_six_keys() -> None:
         "hint",
         "details",
         "location",
+        "diagnostics",
     ]
 
 
@@ -148,14 +149,9 @@ def test_internal_error_envelope_matches_golden() -> None:
 
 
 def test_always_present_envelope_keys_are_schema_version_1() -> None:
-    for name in (
-        "envelope_success.json",
-        "envelope_dry_run.json",
-        "envelope_validation_failure.json",
-        "envelope_usage_error.json",
-        "envelope_internal_error.json",
-    ):
-        data = _golden(name)
+    assert list(GOLDEN_DIR.glob("*.json"))
+    for path in sorted(GOLDEN_DIR.glob("*.json")):
+        data = _golden(path.name)
         assert set(data) == {
             "schema_version",
             "command",

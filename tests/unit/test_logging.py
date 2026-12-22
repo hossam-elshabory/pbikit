@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import json
+from typing import TYPE_CHECKING
 
 import pytest
 from click.testing import CliRunner
 
 from pdikit.cli import cli
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
 from pdikit.logging import (
     REDACTED,
     LoggingConfigError,
@@ -15,6 +20,12 @@ from pdikit.logging import (
     get_logger,
     resolve_logging_options,
 )
+
+
+@pytest.fixture(autouse=True)
+def _restore_default_logging() -> Iterator[None]:
+    yield
+    configure_logging("warning", json_output=False)
 
 
 def test_logging_options_default_to_warning_and_human_output() -> None:
@@ -107,6 +118,9 @@ def test_logging_redacts_secrets_tmdl_content_and_raw_dax(
         "password": "PASSWORD_VALUE",
         "credentials": {"api": "CREDENTIAL_VALUE"},
         "env": {"API_KEY": "ENV_VALUE"},
+        "env_vars": {"OTHER_KEY": "ENV_VARS_VALUE"},
+        "auth": "AUTH_VALUE",
+        "session": "SESSION_VALUE",
         "tmdl": "table Sales\n\tcolumn Amount",
         "dax": "SUM(Sales[Amount])",
         "expression": "RAW_EXPRESSION_VALUE",
@@ -123,17 +137,21 @@ def test_logging_redacts_secrets_tmdl_content_and_raw_dax(
 
     captured = capsys.readouterr()
     assert captured.out == ""
-    for leaked in (
-        "TOKEN_VALUE",
-        "PASSWORD_VALUE",
+    leaked_values = (
+        sensitive_fields["token"],
+        sensitive_fields["password"],
         "CREDENTIAL_VALUE",
         "ENV_VALUE",
+        "ENV_VARS_VALUE",
+        "AUTH_VALUE",
+        "SESSION_VALUE",
         "table Sales",
         "SUM(Sales[Amount])",
         "RAW_EXPRESSION_VALUE",
         "FULL_FILE_CONTENT",
-        "NESTED_TOKEN_VALUE",
-    ):
+        sensitive_fields["payload"]["token"],
+    )
+    for leaked in leaked_values:
         assert leaked not in captured.err
 
     payload = json.loads(captured.err.strip())
@@ -145,6 +163,9 @@ def test_logging_redacts_secrets_tmdl_content_and_raw_dax(
     assert payload["password"] == REDACTED
     assert payload["credentials"] == REDACTED
     assert payload["env"] == REDACTED
+    assert payload["env_vars"] == REDACTED
+    assert payload["auth"] == REDACTED
+    assert payload["session"] == REDACTED
     assert payload["tmdl"] == REDACTED
     assert payload["dax"] == REDACTED
     assert payload["expression"] == REDACTED
