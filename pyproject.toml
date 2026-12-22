@@ -49,8 +49,8 @@ dev = [
     "coverage>=7.18,<8",
     "ty>=1.5,<2",
     "ruff>=0.17,<0.18",
-    "pre-commit>=4.7,<5",
     "types-PyYAML>=6.0",
+    "prek>=0.6,<1",
 ]
 
 [tool.ruff]

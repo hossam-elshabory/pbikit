@@ -12,7 +12,7 @@ uv run ruff check
 uv run ty check
 ```
 
-Install the git hooks with `uv run pre-commit install --hook-type pre-commit --hook-type pre-push`.
+Install the git hooks with `uv run prek install`. Hooks are configured in `prek.toml` and run with `uv run prek run --all-files`.
 
 ## Pull requests and commits
 

@@ -1,6 +1,6 @@
 # Coding standards
 
-Review these standards against the diff. They cover the judgement calls, architecture contracts, and cross-file invariants that tooling cannot enforce. Mechanical checks belong to `ruff`, `ty`, `pre-commit`, and CI; do not spend review findings on anything those tools already catch.
+Review these standards against the diff. They cover the judgement calls, architecture contracts, and cross-file invariants that tooling cannot enforce. Mechanical checks belong to `ruff`, `ty`, `prek`, and CI; do not spend review findings on anything those tools already catch.
 
 Related documents:
 - `GLOSSARY.md` defines domain vocabulary; use these terms in code, tests, and diagnostics.
@@ -132,5 +132,5 @@ Follow `CONTRIBUTING.md` for test layout and commands. In review, check these ju
 ## Review disposition
 
 - Report documented-standard breaches as hard findings and cite the standard. Report design smells as labelled judgement calls.
-- When a mechanical pattern repeats across reviews, prefer adding an automated check (ruff rule/configuration, pre-commit hook, contract test, or CI job) over adding another prose rule here.
+- When a mechanical pattern repeats across reviews, prefer adding an automated check (ruff rule/configuration, prek hook, contract test, or CI job) over adding another prose rule here.
 - When a finding is about an intentional, recorded decision in an ADR or the locked build contract, check the decision before flagging the implementation; reopen the decision explicitly rather than silently diverging.
