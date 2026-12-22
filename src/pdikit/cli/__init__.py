@@ -9,14 +9,16 @@ import click
 
 from pdikit import __version__
 from pdikit.cli.base import PdikitCommand, PdikitGroup
-from pdikit.logging import configure_logging
+from pdikit.logging import LOG_LEVEL_NAMES, configure_logging
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from click.core import Context
 
-__all__ = ["cli", "main"]
+    CommandCallback = Callable[..., None]
 
-_LOG_LEVELS = ["debug", "info", "warning", "error", "critical"]
+__all__ = ["cli", "main"]
 
 
 def _not_implemented(**_params: object) -> None:
@@ -25,40 +27,52 @@ def _not_implemented(**_params: object) -> None:
     ctx.exit(1)
 
 
-def _model_command(name: str, help_text: str, *, mutation: bool = False) -> click.Command:
-    @click.command(name=name, help=help_text, cls=PdikitCommand)
-    @click.option(
-        "--model",
-        "model_path",
-        type=click.Path(path_type=Path),
-        help="Path to a semantic model folder, definition folder, or model.tmdl file.",
-    )
-    @click.option("--json", "json_output", is_flag=True, help="Emit a JSON envelope on stdout.")
-    @click.option(
-        "--dry-run",
+def _exit_with_help_if_no_subcommand(ctx: Context) -> None:
+    if ctx.invoked_subcommand is None:
+        click.echo(ctx.get_help())
+        ctx.exit(2)
+
+
+def _with_common_options(
+    func: CommandCallback,
+    *,
+    model_using: bool,
+    mutation: bool,
+) -> CommandCallback:
+    decorated = click.option(
+        "--json",
+        "json_output",
         is_flag=True,
-        hidden=not mutation,
-        help="Return the change plan without modifying any files.",
-    )
+        help="Emit a JSON envelope on stdout.",
+    )(func)
+    if model_using:
+        decorated = click.option(
+            "--model",
+            "model_path",
+            type=click.Path(path_type=Path),
+            help="Path to a semantic model folder, definition folder, or model.tmdl file.",
+        )(decorated)
+    if mutation:
+        decorated = click.option(
+            "--dry-run",
+            is_flag=True,
+            help="Return the change plan without modifying any files.",
+        )(decorated)
+    return decorated
+
+
+def _command(
+    name: str,
+    help_text: str,
+    *,
+    model_using: bool = True,
+    mutation: bool = False,
+) -> click.Command:
     def command(**_params: object) -> None:
         _not_implemented(**_params)
 
-    return command
-
-
-def _skills_command(name: str, help_text: str, *, mutation: bool = False) -> click.Command:
-    @click.command(name=name, help=help_text, cls=PdikitCommand)
-    @click.option("--json", "json_output", is_flag=True, help="Emit a JSON envelope on stdout.")
-    @click.option(
-        "--dry-run",
-        is_flag=True,
-        hidden=not mutation,
-        help="Return the change plan without modifying any files.",
-    )
-    def command(**_params: object) -> None:
-        _not_implemented(**_params)
-
-    return command
+    decorated = _with_common_options(command, model_using=model_using, mutation=mutation)
+    return click.command(name=name, help=help_text, cls=PdikitCommand)(decorated)
 
 
 def _placeholder_group(name: str, help_text: str) -> click.Group:
@@ -72,9 +86,7 @@ def _placeholder_group(name: str, help_text: str) -> click.Group:
     @click.option("--json", "json_output", is_flag=True, hidden=True)
     @click.pass_context
     def group(ctx: Context, **_params: object) -> None:
-        if ctx.invoked_subcommand is None:
-            click.echo(ctx.get_help())
-            ctx.exit(2)
+        _exit_with_help_if_no_subcommand(ctx)
 
     return group
 
@@ -87,7 +99,7 @@ def _placeholder_group(name: str, help_text: str) -> click.Group:
 )
 @click.option(
     "--log-level",
-    type=click.Choice(_LOG_LEVELS, case_sensitive=False),
+    type=click.Choice(LOG_LEVEL_NAMES, case_sensitive=False),
     default="warning",
     show_default=True,
     envvar="PDIKIT_LOG_LEVEL",
@@ -105,63 +117,61 @@ def _placeholder_group(name: str, help_text: str) -> click.Group:
 @click.pass_context
 def cli(ctx: Context, *, log_level: str, log_json: bool, json_output: bool) -> None:
     """Run the pdikit command-line interface."""
+    # Accepted at root only so `--help --json` still prints human help.
     del json_output
     configure_logging(log_level, json_output=log_json)
-    if ctx.invoked_subcommand is None:
-        click.echo(ctx.get_help())
-        ctx.exit(2)
+    _exit_with_help_if_no_subcommand(ctx)
 
 
 model_group = _placeholder_group("model", "Inspect and validate a semantic model.")
 model_group.add_command(
-    _model_command("inspect", "Show a model summary or full object details."),
+    _command("inspect", "Show a model summary or full object details."),
 )
 model_group.add_command(
-    _model_command("validate", "Validate TMDL structure and DAX measure expressions."),
+    _command("validate", "Validate TMDL structure and DAX measure expressions."),
 )
 
 measure_group = _placeholder_group("measure", "Add, update, delete, or list measures.")
-measure_group.add_command(
-    _model_command("add", "Add a measure to an existing table.", mutation=True),
-)
-measure_group.add_command(
-    _model_command("update", "Update an existing measure.", mutation=True),
-)
-measure_group.add_command(
-    _model_command("delete", "Delete an existing measure.", mutation=True),
-)
-measure_group.add_command(
-    _model_command("list", "List measures in the model or a single table."),
-)
+measure_group.add_command(_command("add", "Add a measure to an existing table.", mutation=True))
+measure_group.add_command(_command("update", "Update an existing measure.", mutation=True))
+measure_group.add_command(_command("delete", "Delete an existing measure.", mutation=True))
+measure_group.add_command(_command("list", "List measures in the model or a single table."))
 
 table_group = _placeholder_group("table", "Add, update, or delete tables.")
-table_group.add_command(_model_command("add", "Add a table.", mutation=True))
-table_group.add_command(_model_command("update", "Update an existing table.", mutation=True))
-table_group.add_command(_model_command("delete", "Delete an existing table.", mutation=True))
+table_group.add_command(_command("add", "Add a table.", mutation=True))
+table_group.add_command(_command("update", "Update an existing table.", mutation=True))
+table_group.add_command(_command("delete", "Delete an existing table.", mutation=True))
 
 column_group = _placeholder_group("column", "Add, update, or delete columns.")
-column_group.add_command(_model_command("add", "Add a column to a table.", mutation=True))
-column_group.add_command(_model_command("update", "Update an existing column.", mutation=True))
-column_group.add_command(_model_command("delete", "Delete an existing column.", mutation=True))
+column_group.add_command(_command("add", "Add a column to a table.", mutation=True))
+column_group.add_command(_command("update", "Update an existing column.", mutation=True))
+column_group.add_command(_command("delete", "Delete an existing column.", mutation=True))
 
 relationship_group = _placeholder_group("relationship", "Add, update, or delete relationships.")
 relationship_group.add_command(
-    _model_command("add", "Add a relationship between two columns.", mutation=True),
+    _command("add", "Add a relationship between two columns.", mutation=True),
 )
 relationship_group.add_command(
-    _model_command("update", "Update an existing relationship.", mutation=True),
+    _command("update", "Update an existing relationship.", mutation=True),
 )
 relationship_group.add_command(
-    _model_command("delete", "Delete an existing relationship.", mutation=True),
+    _command("delete", "Delete an existing relationship.", mutation=True),
 )
 
 skills_group = _placeholder_group("skills", "List, install, or validate bundled Agent Skills.")
-skills_group.add_command(_skills_command("list", "List bundled Agent Skills."))
 skills_group.add_command(
-    _skills_command("install", "Install bundled Agent Skills into a project.", mutation=True),
+    _command("list", "List bundled Agent Skills.", model_using=False),
 )
 skills_group.add_command(
-    _skills_command("validate", "Validate bundled or external Agent Skills."),
+    _command(
+        "install",
+        "Install bundled Agent Skills into a project.",
+        model_using=False,
+        mutation=True,
+    ),
+)
+skills_group.add_command(
+    _command("validate", "Validate bundled or external Agent Skills.", model_using=False),
 )
 
 cli.add_command(model_group)

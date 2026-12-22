@@ -42,6 +42,31 @@ COMMAND_PATHS = [
 ]
 
 
+MUTATION_PATHS = [
+    ("measure", "add"),
+    ("measure", "update"),
+    ("measure", "delete"),
+    ("table", "add"),
+    ("table", "update"),
+    ("table", "delete"),
+    ("column", "add"),
+    ("column", "update"),
+    ("column", "delete"),
+    ("relationship", "add"),
+    ("relationship", "update"),
+    ("relationship", "delete"),
+    ("skills", "install"),
+]
+
+READ_ONLY_PATHS = [
+    ("model", "inspect"),
+    ("model", "validate"),
+    ("measure", "list"),
+    ("skills", "list"),
+    ("skills", "validate"),
+]
+
+
 def _console_script() -> Path:
     suffix = ".exe" if os.name == "nt" else ""
     return Path(sys.executable).with_name(f"pdikit{suffix}")
@@ -141,3 +166,22 @@ def test_help_on_every_command_is_human_text(
     assert result.stdout.startswith(f"Usage: pdikit{' ' if path else ''}{' '.join(path)}")
     assert '"schema_version"' not in result.stdout
     assert result.stderr == ""
+
+
+@pytest.mark.parametrize("path", MUTATION_PATHS, ids=" ".join)
+def test_mutation_commands_offer_dry_run(path: tuple[str, ...]) -> None:
+    result = CliRunner().invoke(cli, [*path, "--help"])
+
+    assert result.exit_code == 0
+    assert "--dry-run" in result.stdout
+
+
+@pytest.mark.parametrize("path", READ_ONLY_PATHS, ids=" ".join)
+def test_read_only_commands_do_not_accept_dry_run(path: tuple[str, ...]) -> None:
+    help_result = CliRunner().invoke(cli, [*path, "--help"])
+    invoke_result = CliRunner().invoke(cli, [*path, "--dry-run"])
+
+    assert help_result.exit_code == 0
+    assert "--dry-run" not in help_result.stdout
+    assert invoke_result.exit_code == 2
+    assert "--dry-run" in invoke_result.stderr

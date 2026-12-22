@@ -6,8 +6,8 @@ import click
 
 
 class PdikitCommand(click.Command):
-    """Click command with pdikit-specific parse and usage handling."""
+    """Base Click command for pdikit commands."""
 
 
 class PdikitGroup(click.Group):
-    """Click group with pdikit-specific parse and usage handling."""
+    """Base Click group for pdikit command groups."""
