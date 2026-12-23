@@ -10,9 +10,13 @@ uv run pytest -q
 uv run ruff format --check
 uv run ruff check
 uv run ty check
+uv lock --check
 ```
 
-Install the git hooks with `uv run prek install`. Hooks are configured in `prek.toml` and run with `uv run prek run --all-files`.
+Install the git hooks with `uv run prek install`. Hooks are configured in
+`prek.toml`: commit hooks run `ruff format --check`, `ruff check`, `ty check`,
+`uv lock --check`, and the standard whitespace/EOF/syntax/merge/private-key checks;
+`pytest -q` runs at pre-push. Run all hooks with `uv run prek run --all-files`.
 
 ## Pull requests and commits
 
@@ -22,10 +26,8 @@ Install the git hooks with `uv run prek install`. Hooks are configured in `prek.
 - The repository uses squash-only merges; the PR title becomes the squash commit
   subject. There is no commit-msg hook or per-branch commit linter.
 - `ci.yml` runs a `pr-title` check for the PR title.
-
-## Coding standards
-
-Reviewers check changes against `CODING_STANDARDS.md` alongside this file, `GLOSSARY.md`, and the ADRs in `docs/adr/`.
+- Reviewers check changes against `CODING_STANDARDS.md` alongside this file,
+  `GLOSSARY.md`, and the ADRs in `docs/adr/`.
 
 ## Test policy
 
@@ -33,15 +35,36 @@ Reviewers check changes against `CODING_STANDARDS.md` alongside this file, `GLOS
 - E2E tests use the real CLI, real filesystem, and real adapters; `tmp_path` copies
   isolate every test and never write into `tests/fixtures/`.
 - Fixtures are plain data under `tests/fixtures/`; expectations live in Python tables.
-- No snapshot update-on-failure tooling, no coverage threshold gate.
+- Use real adapters and `tmp_path` copies rather than mocks; no `pytest-mock`,
+  Hypothesis, snapshot plugins, or coverage threshold gate.
+- Goldens are hand-authored and reviewed with no update-on-failure tooling.
 - Keep the default suite within roughly 90 seconds on CI.
 
 ## Releases
 
-Releases are managed by python-semantic-release from Conventional Commits on `main`.
-Nothing is published to PyPI until the 1.0.0 readiness gate passes. Publication is gated
-by the repository variable `PDIKIT_RELEASES_ENABLED`; keep it unset until the gate is
-complete. The release workflow uses OIDC Trusted Publishing (no tokens).
+Releases are managed by python-semantic-release (PSR) from Conventional Commits on
+`main`. The project starts at `0.1.0`; `allow_zero_version = false` makes the first
+publication `1.0.0`. Never hand-edit `CHANGELOG.md` or the skill version stamps —
+PSR updates `pyproject.toml`, `CHANGELOG.md`, and both `metadata.pdikit.*` versions
+in all four `SKILL.md` files during a release.
+
+Release publication is gated by the repository variable
+`PDIKIT_RELEASES_ENABLED`:
+
+1. Keep `PDIKIT_RELEASES_ENABLED` **unset** until every item in
+   [docs/release-gate.md](docs/release-gate.md) is verified.
+2. With the variable unset, every push to `main` is a release no-op: the `release`,
+   `smoke`, and `publish` jobs are skipped.
+3. After the 1.0.0 gate passes and the PR CI matrix and built-wheel smoke are green,
+   a maintainer sets `PDIKIT_RELEASES_ENABLED=true` in repository settings.
+4. The next push to `main` runs PSR to create the version commit, `vX.Y.Z` tag,
+   changelog entry, and GitHub Release; `smoke` installs the built wheel in clean
+   environments on Ubuntu and Windows; `publish` uploads to PyPI through OIDC
+   Trusted Publishing in the `pypi` environment (no tokens) and to the GitHub
+   Release.
+
+To re-check the gate later, rerun `uv run pytest -q` plus the contract tests and
+record any new scripted agent evaluation runs in `docs/agent-evaluation.md`.
 
 ## Bootstrapping
 
