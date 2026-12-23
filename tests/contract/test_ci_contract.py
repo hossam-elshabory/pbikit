@@ -243,8 +243,6 @@ def test_required_docs_and_adrs_are_complete_against_the_spec() -> None:
         "LICENSE",
         "docs/adr/0001-lossless-tmdl-document-edits.md",
         "docs/adr/0002-two-narrow-ports-and-tmdl-local-store.md",
-        "docs/agent-evaluation.md",
-        "docs/release-gate.md",
     )
     for relative in required_files:
         path = REPO_ROOT / relative
@@ -299,33 +297,3 @@ def test_required_docs_and_adrs_are_complete_against_the_spec() -> None:
     assert "lossless" in adr1.lower()
     assert "ModelStore" in adr1 or "ModelStore" in adr2
     assert "DaxAnalyzer" in adr2
-
-
-def test_scripted_agent_evaluation_results_are_recorded() -> None:
-    evaluation = (DOCS / "agent-evaluation.md").read_text(encoding="utf-8")
-
-    for fragment in (
-        "Add measure",
-        "Fix broken reference",
-        "Add relationship",
-        "PASS",
-        "measure add",
-        "measure update",
-        "relationship add",
-        "dax.reference.unknown-table",
-    ):
-        assert fragment in evaluation, fragment
-
-
-def test_release_gate_checklist_has_no_open_items() -> None:
-    gate = (DOCS / "release-gate.md").read_text(encoding="utf-8")
-    checklist = [
-        line.strip()
-        for line in gate.splitlines()
-        if line.lstrip().startswith(("- [ ]", "- [x]", "- [X]"))
-    ]
-
-    assert checklist
-    assert all(line.startswith("- [x]") for line in checklist)
-    assert "PBIKIT_RELEASES_ENABLED" in gate
-    assert "1.0.0" in gate

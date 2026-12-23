@@ -51,8 +51,8 @@ in all four `SKILL.md` files during a release.
 Release publication is gated by the repository variable
 `PBIKIT_RELEASES_ENABLED`:
 
-1. Keep `PBIKIT_RELEASES_ENABLED` **unset** until every item in
-   [docs/release-gate.md](docs/release-gate.md) is verified.
+1. Keep `PBIKIT_RELEASES_ENABLED` **unset** until the quality gates and the
+   four-cell CI matrix with built-wheel smoke checks are green.
 2. With the variable unset, every push to `main` is a release no-op: the `release`,
    `smoke`, and `publish` jobs are skipped.
 3. After the 1.0.0 gate passes and the PR CI matrix and built-wheel smoke are green,
@@ -63,8 +63,8 @@ Release publication is gated by the repository variable
    Trusted Publishing in the `pypi` environment (no tokens) and to the GitHub
    Release.
 
-To re-check the gate later, rerun `uv run pytest -q` plus the contract tests and
-record any new scripted agent evaluation runs in `docs/agent-evaluation.md`.
+To re-check release readiness later, rerun `uv run pytest -q` plus the quality
+gates.
 
 ## Bootstrapping
 

@@ -69,5 +69,3 @@ List, validate, and install them with `pbikit skills list`,
 - [SECURITY.md](SECURITY.md) — supported versions, private reporting, audit posture.
 - [GLOSSARY.md](GLOSSARY.md) — domain vocabulary used in code, tests, and diagnostics.
 - [docs/adr/](docs/adr/) — architecture decision records.
-- [docs/agent-evaluation.md](docs/agent-evaluation.md) — pre-release scripted evaluation results.
-- [docs/release-gate.md](docs/release-gate.md) — 1.0.0 release gate checklist.
