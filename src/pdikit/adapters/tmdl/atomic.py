@@ -34,7 +34,7 @@ def hash_bytes(data: bytes) -> str:
 @dataclass(slots=True)
 class _StagedFile:
     change: FileChange
-    temp_path: Path
+    temp_path: Path | None
     backup_path: Path | None
     existed: bool
     original_bytes: bytes | None
@@ -47,6 +47,7 @@ class _AppliedFile:
     replaced: bool = False
     backup_created: bool = False
     created_target: bool = False
+    deleted_target: bool = False
 
 
 def _write_error(message: str, document: str) -> PdikitError:
@@ -117,6 +118,18 @@ def _stage_file(change: FileChange) -> _StagedFile:
         ):
             msg = "The model file changed after it was loaded."
             raise _commit_error(msg, document)
+    if change.is_deletion:
+        if not existed:
+            msg = "The deletion target does not exist."
+            raise _commit_error(msg, document)
+        return _StagedFile(
+            change=change,
+            temp_path=None,
+            backup_path=None,
+            existed=existed,
+            original_bytes=original_bytes,
+            mode=mode,
+        )
     payload = (_UTF8_BOM if change.has_bom else b"") + change.new_text.encode("utf-8")
     try:
         handle, temp_name = tempfile.mkstemp(
@@ -174,7 +187,10 @@ def _rollback(applied: list[_AppliedFile], replace: _REPLACE_TYPE) -> bool:
     restored = True
     for record in reversed(applied):
         if (
-            record.replaced or record.backup_created or record.created_target
+            record.replaced
+            or record.backup_created
+            or record.created_target
+            or record.deleted_target
         ) and not _restore_original(record.staged, replace):
             restored = False
     return restored
@@ -229,6 +245,12 @@ def commit_plan_files(  # noqa: C901 - staging and rollback guards stay in one t
                 item.backup_path = backup
                 replace_fn(path, backup)
                 record.backup_created = True
+            if item.change.is_deletion:
+                record.deleted_target = True
+                continue
+            if item.temp_path is None:
+                msg = "A file edit is missing its staged temporary file."
+                raise _commit_error(msg, str(item.change.document_id))
             replace_fn(item.temp_path, path)
             record.replaced = True
             if not item.existed:

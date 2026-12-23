@@ -30,23 +30,21 @@ from pdikit.application.measures import (
 from pdikit.application.mutation import execute_mutation
 from pdikit.cli.base import PdikitCommand
 from pdikit.cli.convert import to_contract_diagnostics
+from pdikit.cli.mutation_output import (
+    emit_mutation_success,
+    raise_mutation_failure,
+)
 from pdikit.cli.render import (
     envelope_success,
     format_envelope_json,
     format_human_diagnostic,
 )
-from pdikit.contract import FileChangeSummary
-from pdikit.contract import Plan as ContractPlan
-from pdikit.contract import PlannedChange as ContractPlannedChange
-from pdikit.contract import PlanTarget as ContractPlanTarget
 from pdikit.errors import PdikitError
 
 if TYPE_CHECKING:
     from pydantic import JsonValue
 
     from pdikit.application.measures import ListedMeasure
-    from pdikit.application.mutation import MutationResult
-    from pdikit.domain.change_plan import ChangePlan
 
 __all__ = [
     "build_measure_list_payload",
@@ -58,82 +56,6 @@ __all__ = [
 ]
 
 _SUMMARY_LIMIT = 60
-
-
-def _plan_payload(plan: ChangePlan) -> ContractPlan:
-    return ContractPlan(
-        changes=[
-            ContractPlannedChange(
-                operation=change.operation,
-                target=ContractPlanTarget(
-                    kind=change.target.kind,
-                    name=change.target.name.value,
-                    table=change.target.table.value if change.target.table is not None else None,
-                ),
-                files=[
-                    FileChangeSummary(path=str(file.document_id), summary=file.summary)
-                    for file in change.files
-                ],
-                before=change.before,
-                after=change.after,
-            )
-            for change in plan.changes
-        ],
-        diagnostics=to_contract_diagnostics(plan.diagnostics),
-    )
-
-
-def _raise_failure(result: MutationResult) -> None:
-    if result.failure_code is None:
-        return
-    diagnostics = to_contract_diagnostics(result.new_errors)
-    warnings = to_contract_diagnostics(result.warnings)
-    raise PdikitError(
-        code=result.failure_code,
-        message=result.failure_message or "The mutation could not be applied.",
-        hint=result.failure_hint,
-        diagnostics=diagnostics or (),
-        warnings=warnings,
-    )
-
-
-def _render_plan_human(result: MutationResult) -> str:
-    plan = result.plan
-    if not plan.changes:
-        lines = ["Plan: no changes"]
-    else:
-        lines = []
-        for change in plan.changes:
-            lines.append(f"Plan: {change.operation}")
-            for file in change.files:
-                lines.append(f"  {file.document_id}: {file.summary}")
-            if change.before is not None:
-                lines.append(f"  before: {change.before}")
-            if change.after is not None:
-                lines.append(f"  after: {change.after}")
-    if not result.applied:
-        lines.append("Applied: no (dry run)")
-    elif result.changed_files:
-        lines.append("Applied: " + ", ".join(str(item) for item in result.changed_files))
-    else:
-        lines.append("Applied: no changes")
-    return "\n".join(lines)
-
-
-def _emit_mutation_success(command: str, result: MutationResult, *, json_output: bool) -> None:
-    payload: dict[str, JsonValue] = {
-        "plan": _plan_payload(result.plan).model_dump(mode="json"),
-        "applied": result.applied,
-        "changed_files": [str(item) for item in result.changed_files],
-    }
-    warning_models = to_contract_diagnostics(result.warnings)
-    if json_output:
-        envelope = envelope_success(command, payload, warnings=warning_models)
-        click.echo(format_envelope_json(envelope))
-        return
-    for warning in warning_models:
-        click.echo(format_human_diagnostic(warning), err=True)
-    click.echo(_render_plan_human(result))
 
 
 def _read_expression_file(path: Path) -> str:
@@ -223,8 +145,8 @@ def _measure_add(  # noqa: PLR0913 - CLI options are passed through explicitly
         build_plan=lambda loaded, baseline: add_measure_plan(loaded, baseline, request),
         dry_run=dry_run,
     )
-    _raise_failure(result)
-    _emit_mutation_success("measure add", result, json_output=json_output)
+    raise_mutation_failure(result)
+    emit_mutation_success("measure add", result, json_output=json_output)
 
 
 def _expression_summary(expression: str | None) -> str:
@@ -440,8 +362,8 @@ def _measure_update(  # noqa: PLR0913 - CLI options are passed through explicitl
         build_plan=lambda loaded, baseline: update_measure_plan(loaded, baseline, request),
         dry_run=dry_run,
     )
-    _raise_failure(result)
-    _emit_mutation_success("measure update", result, json_output=json_output)
+    raise_mutation_failure(result)
+    emit_mutation_success("measure update", result, json_output=json_output)
 
 
 def _measure_delete(
@@ -469,8 +391,8 @@ def _measure_delete(
         build_plan=lambda loaded, baseline: delete_measure_plan(loaded, baseline, request),
         dry_run=dry_run,
     )
-    _raise_failure(result)
-    _emit_mutation_success("measure delete", result, json_output=json_output)
+    raise_mutation_failure(result)
+    emit_mutation_success("measure delete", result, json_output=json_output)
 
 
 @click.command(

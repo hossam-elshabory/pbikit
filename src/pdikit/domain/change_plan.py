@@ -31,7 +31,7 @@ class PlanTarget:
 
 @dataclass(frozen=True, slots=True)
 class FileChange:
-    """One full-file text replacement carrying enough data for safe commit."""
+    """One full-file text replacement or document deletion for safe commit."""
 
     document_id: DocumentId
     path: Path
@@ -39,6 +39,7 @@ class FileChange:
     new_text: str
     summary: str
     has_bom: bool = False
+    is_deletion: bool = False
 
 
 @dataclass(frozen=True, slots=True)

@@ -17,6 +17,7 @@ __all__ = [
     "quote_text",
     "render_description",
     "render_measure_lines",
+    "render_table_lines",
 ]
 
 BARE_NAME_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -193,4 +194,16 @@ def render_measure_lines(  # noqa: PLR0913 - one parameter per rendered measure 
         lines.append(f"{property_indent}displayFolder: {quote_text(display_folder)}")
     if is_hidden:
         lines.append(f"{property_indent}isHidden")
+    return tuple(lines)
+
+
+def render_table_lines(
+    *,
+    name: str,
+    description: str | None = None,
+    declaration_indent: str = "",
+) -> tuple[str, ...]:
+    """Render a complete canonical table declaration as lines without EOL."""
+    lines: list[str] = list(render_description(description, declaration_indent))
+    lines.append(f"{declaration_indent}table {quote_name(name)}")
     return tuple(lines)

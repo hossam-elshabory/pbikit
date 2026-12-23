@@ -219,6 +219,8 @@ def rebuild_loaded_model(
         if change is None:
             parsed_documents[document.document_id.value] = document
             continue
+        if change.is_deletion:
+            continue
         parsed = parse_tmdl(
             document.document_id,
             change.new_text,
@@ -227,7 +229,7 @@ def rebuild_loaded_model(
         parsed_documents[document.document_id.value] = parsed.document
         parser_diagnostics.extend(parsed.diagnostics)
     for change in changes:
-        if change.document_id.value in parsed_documents:
+        if change.document_id.value in parsed_documents or change.is_deletion:
             continue
         parsed = parse_tmdl(change.document_id, change.new_text, has_bom=change.has_bom)
         parsed_documents[change.document_id.value] = parsed.document

@@ -17,6 +17,11 @@ from pdikit.cli.measures import (
     measure_list_command,
     measure_update_command,
 )
+from pdikit.cli.tables import (
+    table_add_command,
+    table_delete_command,
+    table_update_command,
+)
 from pdikit.cli.validate import validate_command
 from pdikit.errors import PdikitError
 from pdikit.logging import (
@@ -168,9 +173,9 @@ measure_group.add_command(measure_delete_command)
 measure_group.add_command(measure_list_command)
 
 table_group = _placeholder_group("table", "Add, update, or delete tables.")
-table_group.add_command(_command("add", "Add a table.", mutation=True))
-table_group.add_command(_command("update", "Update an existing table.", mutation=True))
-table_group.add_command(_command("delete", "Delete an existing table.", mutation=True))
+table_group.add_command(table_add_command)
+table_group.add_command(table_update_command)
+table_group.add_command(table_delete_command)
 
 column_group = _placeholder_group("column", "Add, update, or delete columns.")
 column_group.add_command(_command("add", "Add a column to a table.", mutation=True))

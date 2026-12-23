@@ -91,3 +91,54 @@ def test_commit_preserves_permissions_and_writes_bom_and_new_files(tmp_path: Pat
     assert existing.stat().st_mode & 0o777 == 0o640
     assert new.read_bytes() == b"created\n"
     assert sorted(path.name for path in tmp_path.iterdir()) == ["A.tmdl", "B.tmdl"]
+
+
+def test_deletion_and_edit_commit_rolls_back_on_partial_failure(tmp_path: Path) -> None:
+    existing = tmp_path / "A.tmdl"
+    removed = tmp_path / "B.tmdl"
+    existing.write_bytes(b"old\n")
+    removed.write_bytes(b"remove-me\n")
+    edit_change = _change(existing, "new\n")
+    delete_change = FileChange(
+        document_id=DocumentId("B.tmdl"),
+        path=removed,
+        original_hash=sha256(removed.read_bytes()).hexdigest(),
+        new_text="",
+        summary="delete",
+        is_deletion=True,
+    )
+    plan = _plan((edit_change, delete_change))
+
+    calls = 0
+
+    def flaky_replace(source: Path, target: Path) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 3:
+            msg = "injected rename failure"
+            raise OSError(msg)
+        source.replace(target)
+
+    with pytest.raises(PdikitError) as excinfo:
+        commit_plan_files(plan, replace=flaky_replace)
+    assert excinfo.value.code == "io.commit-failed"
+    assert existing.read_bytes() == b"old\n"
+    assert removed.read_bytes() == b"remove-me\n"
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["A.tmdl", "B.tmdl"]
+
+
+def test_deletion_commit_removes_file_and_reports_changed_document(tmp_path: Path) -> None:
+    removed = tmp_path / "B.tmdl"
+    removed.write_bytes(b"remove-me\n")
+    delete_change = FileChange(
+        document_id=DocumentId("B.tmdl"),
+        path=removed,
+        original_hash=sha256(removed.read_bytes()).hexdigest(),
+        new_text="",
+        summary="delete",
+        is_deletion=True,
+    )
+    result = commit_plan_files(_plan((delete_change,)))
+    assert result.changed_files == (DocumentId("B.tmdl"),)
+    assert not removed.exists()
+    assert list(tmp_path.iterdir()) == []
