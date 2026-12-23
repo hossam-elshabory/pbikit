@@ -10,12 +10,12 @@ from pdikit.skills.frontmatter import (
 from pdikit.skills.installer import (
     BundledSkillContent,
     SkillFileContent,
-    SkillInstallAction,
     SkillInstallPlan,
     SkillInstallResult,
     build_skill_install_plan,
     execute_skill_install,
     load_bundled_skills,
+    resolve_skill_selection,
 )
 from pdikit.skills.validator import (
     BUNDLED_COMPATIBILITY,
@@ -51,7 +51,6 @@ __all__ = [
     "ParsedFrontmatter",
     "SkillFileContent",
     "SkillFrontmatter",
-    "SkillInstallAction",
     "SkillInstallPlan",
     "SkillInstallResult",
     "SkillIssue",
@@ -65,6 +64,7 @@ __all__ = [
     "list_bundled_skills",
     "load_bundled_skills",
     "parse_frontmatter",
+    "resolve_skill_selection",
     "validate_bundled_skills",
     "validate_external_skills",
     "validate_skill_directory",

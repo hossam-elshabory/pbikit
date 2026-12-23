@@ -169,7 +169,7 @@ def test_skills_install_identical_content_is_idempotent_noop(
     assert {path: path.stat().st_mtime_ns for path in target.rglob("*") if path.is_file()} == mtimes
 
 
-def test_skills_install_unknown_skill_fails_with_usage_code(
+def test_skills_install_rejects_unknown_bundled_skill_name(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -217,18 +217,96 @@ def test_skills_install_dry_run_returns_plan_without_any_filesystem_writes(
     assert not (tmp_path / "fresh").exists()
 
 
-def test_skills_install_requires_selection_and_rejects_all_with_names(
+def test_skills_install_requires_a_skill_selection(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    runner = CliRunner()
 
-    missing = runner.invoke(cli, ("skills", "install", "--json"))
-    conflict = runner.invoke(cli, ("skills", "install", "pdikit", "--all", "--json"))
+    result = CliRunner().invoke(cli, ("skills", "install", "--json"))
 
-    assert missing.exit_code == 2
-    assert json.loads(missing.stdout)["error"]["code"] == "cli.usage.missing-option"
-    assert conflict.exit_code == 2
-    assert json.loads(conflict.stdout)["error"]["code"] == "cli.usage.conflicting-options"
+    assert result.exit_code == 2
+    assert json.loads(result.stdout)["error"]["code"] == "cli.usage.missing-option"
     assert not (tmp_path / ".agents").exists()
+
+
+def test_skills_install_rejects_names_combined_with_all(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(cli, ("skills", "install", "pdikit", "--all", "--json"))
+
+    assert result.exit_code == 2
+    assert json.loads(result.stdout)["error"]["code"] == "cli.usage.conflicting-options"
+    assert not (tmp_path / ".agents").exists()
+
+
+def test_skills_install_conflict_leaves_other_selected_skills_unwritten(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    target = tmp_path / ".agents" / "skills"
+    existing = target / "pdikit"
+    existing.mkdir(parents=True)
+    (existing / "SKILL.md").write_text("locally edited\n", encoding="utf-8")
+    before = _tree(target)
+
+    result = CliRunner().invoke(
+        cli,
+        ("skills", "install", "pdikit-model-validation", "pdikit", "--json"),
+    )
+
+    assert result.exit_code == 1
+    assert json.loads(result.stdout)["error"]["code"] == "skills.install-conflict"
+    assert _tree(target) == before
+    assert not (target / "pdikit-model-validation").exists()
+
+
+def test_skills_install_force_replaces_non_directory_skill_path(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    target = tmp_path / ".agents" / "skills"
+    target.mkdir(parents=True)
+    (target / "pdikit").write_text("not a directory\n", encoding="utf-8")
+
+    result = CliRunner().invoke(cli, ("skills", "install", "pdikit", "--force", "--json"))
+
+    assert result.exit_code == 0, result.output
+    assert _tree(target / "pdikit") == _bundled_files("pdikit")
+
+
+def test_skills_install_human_prints_plan_and_applied_files(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(cli, ("skills", "install", "pdikit"))
+
+    assert result.exit_code == 0, result.output
+    assert result.stderr == ""
+    assert "Plan: install skill 'pdikit'" in result.stdout
+    assert "pdikit/SKILL.md: Install SKILL.md" in result.stdout
+    assert "Applied: pdikit/SKILL.md, pdikit/references/contract.md" in result.stdout
+    assert _tree(tmp_path / ".agents" / "skills" / "pdikit") == _bundled_files("pdikit")
+
+
+def test_skills_install_conflict_human_prints_error_on_stderr(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    existing = tmp_path / ".agents" / "skills" / "pdikit"
+    existing.mkdir(parents=True)
+    (existing / "SKILL.md").write_text("locally edited\n", encoding="utf-8")
+
+    result = CliRunner().invoke(cli, ("skills", "install", "pdikit"))
+
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr.startswith("error[skills.install-conflict]: ")

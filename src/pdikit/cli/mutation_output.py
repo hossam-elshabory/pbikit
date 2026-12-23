@@ -19,17 +19,22 @@ from pdikit.contract import PlanTarget as ContractPlanTarget
 from pdikit.errors import PdikitError
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from pydantic import JsonValue
 
     from pdikit.application.mutation import MutationResult
     from pdikit.domain.change_plan import ChangePlan
+    from pdikit.domain.values import DocumentId
 
 __all__ = [
     "MUTATION_PAYLOAD_KEYS",
     "build_mutation_payload",
+    "build_plan_result_payload",
     "emit_mutation_success",
     "plan_payload",
     "raise_mutation_failure",
+    "render_change_plan_human",
     "render_plan_human",
 ]
 
@@ -75,9 +80,14 @@ def raise_mutation_failure(result: MutationResult) -> None:
     )
 
 
-def render_plan_human(result: MutationResult) -> str:
-    """Render a deterministic human-readable plan summary."""
-    plan = result.plan
+def render_change_plan_human(
+    plan: ChangePlan,
+    *,
+    applied: bool,
+    changed_files: Sequence[DocumentId],
+    dry_run: bool,
+) -> str:
+    """Render a deterministic human-readable change plan summary."""
     if not plan.changes:
         lines = ["Plan: no changes"]
     else:
@@ -90,22 +100,46 @@ def render_plan_human(result: MutationResult) -> str:
                 lines.append(f"  before: {change.before}")
             if change.after is not None:
                 lines.append(f"  after: {change.after}")
-    if not result.applied:
+    if dry_run:
         lines.append("Applied: no (dry run)")
-    elif result.changed_files:
-        lines.append("Applied: " + ", ".join(str(item) for item in result.changed_files))
+    elif applied and changed_files:
+        lines.append("Applied: " + ", ".join(str(item) for item in changed_files))
     else:
         lines.append("Applied: no changes")
     return "\n".join(lines)
 
 
+def render_plan_human(result: MutationResult) -> str:
+    """Render a deterministic human-readable plan summary."""
+    return render_change_plan_human(
+        result.plan,
+        applied=result.applied,
+        changed_files=result.changed_files,
+        dry_run=not result.applied,
+    )
+
+
+def build_plan_result_payload(
+    plan: ChangePlan,
+    *,
+    applied: bool,
+    changed_files: Sequence[DocumentId],
+) -> dict[str, JsonValue]:
+    """Build the deterministic JSON ``data`` payload for a plan-based mutation."""
+    return {
+        "plan": plan_payload(plan).model_dump(mode="json"),
+        "applied": applied,
+        "changed_files": [str(item) for item in changed_files],
+    }
+
+
 def build_mutation_payload(result: MutationResult) -> dict[str, JsonValue]:
     """Build the deterministic JSON ``data`` payload for a successful mutation."""
-    return {
-        "plan": plan_payload(result.plan).model_dump(mode="json"),
-        "applied": result.applied,
-        "changed_files": [str(item) for item in result.changed_files],
-    }
+    return build_plan_result_payload(
+        result.plan,
+        applied=result.applied,
+        changed_files=result.changed_files,
+    )
 
 
 def emit_mutation_success(command: str, result: MutationResult, *, json_output: bool) -> None:

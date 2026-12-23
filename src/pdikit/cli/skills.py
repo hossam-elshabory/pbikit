@@ -9,6 +9,10 @@ import click
 from rich.table import Table as RichTable
 
 from pdikit.cli.base import PdikitCommand
+from pdikit.cli.mutation_output import (
+    build_plan_result_payload,
+    render_change_plan_human,
+)
 from pdikit.cli.render import (
     envelope_success,
     format_envelope_json,
@@ -18,7 +22,6 @@ from pdikit.cli.render import (
 from pdikit.contract import Diagnostic
 from pdikit.errors import PdikitError
 from pdikit.skills import (
-    BUNDLED_SKILL_NAMES,
     SkillInstallResult,
     SkillIssue,
     SkillMetadata,
@@ -27,6 +30,7 @@ from pdikit.skills import (
     build_skill_install_plan,
     execute_skill_install,
     list_bundled_skills,
+    resolve_skill_selection,
     validate_bundled_skills,
     validate_external_skills,
 )
@@ -94,92 +98,32 @@ def render_skills_list_human(skills: Sequence[SkillMetadata]) -> str:
 
 def build_skills_install_payload(result: SkillInstallResult) -> dict[str, JsonValue]:
     """Build the deterministic JSON payload for ``skills install``."""
-    return {
-        "plan": {
-            "changes": [
-                {
-                    "operation": f"install skill '{action.skill}'",
-                    "target": {
-                        "kind": "skill",
-                        "name": action.skill,
-                        "table": None,
-                    },
-                    "files": [
-                        {
-                            "path": f"{action.skill}/{file.relative_path}",
-                            "summary": f"Install {file.relative_path}",
-                        }
-                        for file in action.files
-                    ],
-                    "before": action.before,
-                    "after": (
-                        f"{len(action.files)} {pluralize(len(action.files), 'file', 'files')}"
-                    ),
-                }
-                for action in result.plan.actions
-            ],
-            "diagnostics": [],
-        },
-        "applied": result.applied,
-        "changed_files": list(result.changed_files),
-    }
+    return build_plan_result_payload(
+        result.plan.change_plan,
+        applied=result.applied,
+        changed_files=result.changed_files,
+    )
 
 
 def render_skills_install_human(result: SkillInstallResult) -> str:
     """Render a deterministic human summary of a skill install plan."""
-    lines: list[str] = []
-    if result.plan.is_empty:
-        lines.append("Plan: no changes")
-    else:
-        for action in result.plan.actions:
-            lines.append(f"Plan: install skill '{action.skill}'")
-            lines.extend(
-                f"  {action.skill}/{file.relative_path}: Install {file.relative_path}"
-                for file in action.files
-            )
-            lines.append(f"  before: {action.before}")
-            count = len(action.files)
-            lines.append(f"  after: {count} {pluralize(count, 'file', 'files')}")
-    if result.dry_run:
-        lines.append("Applied: no (dry run)")
-    elif result.changed_files:
-        lines.append("Applied: " + ", ".join(result.changed_files))
-    else:
-        lines.append("Applied: no changes")
-    return "\n".join(lines)
+    return render_change_plan_human(
+        result.plan.change_plan,
+        applied=result.applied,
+        changed_files=result.changed_files,
+        dry_run=result.dry_run,
+    )
 
 
-def _resolve_install_selection(
-    skill_names: tuple[str, ...],
-    *,
-    install_all: bool,
-) -> tuple[str, ...]:
-    if install_all and skill_names:
-        raise PdikitError(
-            code="cli.usage.conflicting-options",
-            message="Cannot combine skill names with --all.",
-            hint="Pass explicit skill names or --all, not both.",
-        )
-    if not install_all and not skill_names:
-        raise PdikitError(
-            code="cli.usage.missing-option",
-            message="No skills were selected.",
-            hint="Pass one or more skill names or use --all.",
-        )
-    if install_all:
-        return tuple(sorted(BUNDLED_SKILL_NAMES))
-    unique_names = tuple(sorted(set(skill_names)))
-    unknown = tuple(name for name in unique_names if name not in BUNDLED_SKILL_NAMES)
-    if unknown:
-        quoted = ", ".join(f"'{name}'" for name in unknown)
-        noun = pluralize(len(unknown), "skill", "skills")
-        raise PdikitError(
-            code="skills.unknown-skill",
-            message=f"Unknown bundled {noun}: {quoted}.",
-            hint="Run 'pdikit skills list' to see the bundled skill names.",
-            details={"unknown_skills": list(unknown)},
-        )
-    return unique_names
+def _selected_bundled_report(selection: tuple[str, ...]) -> SkillValidationReport:
+    report = validate_bundled_skills()
+    selected = set(selection)
+    return SkillValidationReport(
+        validated=tuple(name for name in report.validated if name in selected),
+        issues=tuple(
+            issue for issue in report.issues if issue.skill == "bundled" or issue.skill in selected
+        ),
+    )
 
 
 def _resolve_install_target(target: Path | None) -> Path:
@@ -197,9 +141,8 @@ def _skills_install(  # noqa: PLR0913 - CLI options are passed through explicitl
     dry_run: bool,
     json_output: bool,
 ) -> None:
-    selection = _resolve_install_selection(skill_names, install_all=install_all)
-    report = validate_bundled_skills()
-    _raise_validation_failure(report)
+    selection = resolve_skill_selection(skill_names, install_all=install_all)
+    _raise_validation_failure(_selected_bundled_report(selection))
     plan = build_skill_install_plan(
         selection,
         target=_resolve_install_target(target),
