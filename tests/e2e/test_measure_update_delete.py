@@ -1,0 +1,745 @@
+"""End-to-end ``measure update`` and ``measure delete`` behavior and exact bytes."""
+
+from __future__ import annotations
+
+import json
+from typing import TYPE_CHECKING
+
+from click.testing import CliRunner, Result
+
+from pdikit.cli import cli
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+def _write_model(root: Path, table_text: str, *, model_text: str | None = None) -> Path:
+    definition = root / "definition"
+    tables = definition / "tables"
+    tables.mkdir(parents=True, exist_ok=True)
+    (definition / "model.tmdl").write_text(
+        model_text if model_text is not None else "model M\n\nref table T\n",
+        encoding="utf-8",
+    )
+    (tables / "T.tmdl").write_text(table_text, encoding="utf-8")
+    return root
+
+
+def _invoke(*args: str) -> Result:
+    return CliRunner().invoke(cli, ("measure", *args))
+
+
+def _snapshot(root: Path) -> dict[str, bytes]:
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
+
+
+def test_measure_update_replaces_expression_and_preserves_untouched_bytes(
+    tmp_path: Path,
+) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        (
+            "table T\n"
+            "\tcolumn A\n"
+            "\t\tdataType: int64\n"
+            "\n"
+            "\t// keep comment\n"
+            "\t/// Detached note\n"
+            "\n"
+            "\t/// Measure desc\n"
+            "\tmeasure M =\n"
+            "\t\t\tSUM(T[A])\n"
+            '\t\tformatString: "0"\n'
+            '\t\tannotation PBI_FormatHint = {"isDateTimeCustom":true}\n'
+            "\n"
+            "\tmeasure N = 1\n"
+        ),
+    )
+    result = _invoke(
+        "update",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "M",
+        "--expression",
+        "AVERAGE(T[A])",
+        "--json",
+    )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["data"]["plan"]["changes"][0]["operation"] == ("update measure 'M' in table 'T'")
+    assert payload["data"]["changed_files"] == ["tables/T.tmdl"]
+    expected = (
+        "table T\n"
+        "\tcolumn A\n"
+        "\t\tdataType: int64\n"
+        "\n"
+        "\t// keep comment\n"
+        "\t/// Detached note\n"
+        "\n"
+        "\t/// Measure desc\n"
+        "\tmeasure M = AVERAGE(T[A])\n"
+        '\t\tformatString: "0"\n'
+        '\t\tannotation PBI_FormatHint = {"isDateTimeCustom":true}\n'
+        "\n"
+        "\tmeasure N = 1\n"
+    )
+    assert (model / "definition" / "tables" / "T.tmdl").read_text(encoding="utf-8") == expected
+
+
+def test_measure_update_adds_canonical_properties_description_and_is_idempotent(
+    tmp_path: Path,
+) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        (
+            "table T\n"
+            "\tcolumn A\n"
+            "\t\tdataType: int64\n"
+            "\n"
+            "\tmeasure M = SUM(T[A])\n"
+            '\t\tannotation PBI_FormatHint = {"isDateTimeCustom":true}\n'
+        ),
+    )
+    table_file = model / "definition" / "tables" / "T.tmdl"
+    args = (
+        "update",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "M",
+        "--format-string",
+        "#,0",
+        "--display-folder",
+        "Folder",
+        "--description",
+        "Desc line\n\nMore",
+        "--is-hidden",
+        "--json",
+    )
+    result = _invoke(*args)
+    assert result.exit_code == 0, result.output
+    expected = (
+        "table T\n"
+        "\tcolumn A\n"
+        "\t\tdataType: int64\n"
+        "\n"
+        "\t/// Desc line\n"
+        "\t///\n"
+        "\t/// More\n"
+        "\tmeasure M = SUM(T[A])\n"
+        '\t\tformatString: "#,0"\n'
+        '\t\tdisplayFolder: "Folder"\n'
+        "\t\tisHidden\n"
+        '\t\tannotation PBI_FormatHint = {"isDateTimeCustom":true}\n'
+    )
+    assert table_file.read_text(encoding="utf-8") == expected
+    mtime = table_file.stat().st_mtime_ns
+    after = _snapshot(model)
+
+    again = _invoke(*args)
+    assert again.exit_code == 0, again.output
+    payload = json.loads(again.stdout)
+    assert payload["data"]["plan"] == {"changes": [], "diagnostics": []}
+    assert payload["data"]["applied"] is False
+    assert payload["data"]["changed_files"] == []
+    assert _snapshot(model) == after
+    assert table_file.stat().st_mtime_ns == mtime
+
+
+def test_measure_update_clear_and_flag_unset_modify_only_targeted_lines(
+    tmp_path: Path,
+) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        (
+            "table T\n"
+            "\tcolumn A\n"
+            "\t\tdataType: int64\n"
+            "\n"
+            "\t/// Remove me\n"
+            "\tmeasure M = SUM(T[A])\n"
+            '\t\tformatString: "0"\n'
+            '\t\tdisplayFolder: "Folder"\n'
+            "\t\tisHidden\n"
+            "\t\tlineageTag: keep-me\n"
+        ),
+    )
+    result = _invoke(
+        "update",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "M",
+        "--clear",
+        "format-string",
+        "--clear",
+        "description",
+        "--no-is-hidden",
+        "--json",
+    )
+    assert result.exit_code == 0, result.output
+    expected = (
+        "table T\n"
+        "\tcolumn A\n"
+        "\t\tdataType: int64\n"
+        "\n"
+        "\tmeasure M = SUM(T[A])\n"
+        '\t\tdisplayFolder: "Folder"\n'
+        "\t\tlineageTag: keep-me\n"
+    )
+    assert (model / "definition" / "tables" / "T.tmdl").read_text(encoding="utf-8") == expected
+
+
+def test_measure_update_rejects_clear_and_set_same_field(tmp_path: Path) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        (
+            "table T\n"
+            "\tcolumn A\n"
+            "\t\tdataType: int64\n"
+            "\n"
+            "\tmeasure M = SUM(T[A])\n"
+            '\t\tformatString: "0"\n'
+        ),
+    )
+    table_file = model / "definition" / "tables" / "T.tmdl"
+    before = table_file.read_bytes()
+    result = _invoke(
+        "update",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "M",
+        "--clear",
+        "format-string",
+        "--format-string",
+        "#,0",
+        "--json",
+    )
+    assert result.exit_code == 2
+    payload = json.loads(result.stdout)
+    assert payload["error"]["code"] == "cli.usage.conflicting-options"
+    assert table_file.read_bytes() == before
+
+
+def test_measure_update_missing_targets_and_unresolved_scope_fail_closed(tmp_path: Path) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        ("table T\n\tcolumn A\n\t\tdataType: int64\n\n\tmeasure M = SUM(T[A])\n"),
+    )
+    missing_table = _invoke(
+        "update",
+        "--model",
+        str(model),
+        "--table",
+        "Nope",
+        "--name",
+        "M",
+        "--format-string",
+        "0",
+        "--json",
+    )
+    assert missing_table.exit_code == 1
+    assert json.loads(missing_table.stdout)["error"]["code"] == "table.not-found"
+
+    missing_measure = _invoke(
+        "update",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "Nope",
+        "--format-string",
+        "0",
+        "--json",
+    )
+    assert missing_measure.exit_code == 1
+    assert json.loads(missing_measure.stdout)["error"]["code"] == "measure.not-found"
+
+    (model / "definition" / "tables" / "T2.tmdl").write_text(
+        "table T\n\n\tmeasure M = 2\n",
+        encoding="utf-8",
+    )
+    before = _snapshot(model)
+    ambiguous = _invoke(
+        "update",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "M",
+        "--format-string",
+        "0",
+        "--json",
+    )
+    assert ambiguous.exit_code == 1
+    payload = json.loads(ambiguous.stdout)
+    assert payload["error"]["code"] == "validation.failed"
+    assert "model.duplicate-child" in {item["id"] for item in payload["error"]["diagnostics"]}
+    assert _snapshot(model) == before
+
+
+def test_measure_update_expression_file_and_dry_run(tmp_path: Path) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        ("table T\n\tcolumn A\n\t\tdataType: int64\n\n\tmeasure M = SUM(T[A])\n"),
+    )
+    expression_file = tmp_path / "expr.dax"
+    expression_file.write_text("VAR x = SUM(T[A])\nRETURN x * 2\n", encoding="utf-8")
+    table_file = model / "definition" / "tables" / "T.tmdl"
+    before = _snapshot(model)
+    dry = _invoke(
+        "update",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "M",
+        "--expression-file",
+        str(expression_file),
+        "--dry-run",
+        "--json",
+    )
+    assert dry.exit_code == 0, dry.output
+    payload = json.loads(dry.stdout)
+    assert payload["data"]["applied"] is False
+    assert payload["data"]["changed_files"] == []
+    assert payload["data"]["plan"]["changes"]
+    assert _snapshot(model) == before
+    assert not list(model.rglob("*.tmp"))
+
+    applied = CliRunner().invoke(
+        cli,
+        (
+            "measure",
+            "update",
+            "--model",
+            str(model),
+            "--table",
+            "T",
+            "--name",
+            "M",
+            "--expression-file",
+            "-",
+            "--json",
+        ),
+        input="VAR x = SUM(T[A])\nRETURN x * 2\n",
+    )
+    assert applied.exit_code == 0, applied.output
+    expected = (
+        "table T\n"
+        "\tcolumn A\n"
+        "\t\tdataType: int64\n"
+        "\n"
+        "\tmeasure M =\n"
+        "\t\t\tVAR x = SUM(T[A])\n"
+        "\t\t\tRETURN x * 2\n"
+    )
+    assert table_file.read_text(encoding="utf-8") == expected
+
+
+def test_measure_delete_removes_attached_description_and_adjusts_one_blank_line(
+    tmp_path: Path,
+) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        (
+            "table T\n"
+            "\tcolumn A\n"
+            "\t\tdataType: int64\n"
+            "\n"
+            "\t// keep comment\n"
+            "\t/// Detached\n"
+            "\t/// block\n"
+            "\n"
+            "\t/// Attached desc\n"
+            "\tmeasure M = SUM(T[A])\n"
+            '\t\tformatString: "0"\n'
+            '\t\tannotation PBI_FormatHint = {"isDateTimeCustom":true}\n'
+            "\n"
+            "\tmeasure N = 1\n"
+        ),
+    )
+    result = _invoke(
+        "delete",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "M",
+        "--json",
+    )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["data"]["plan"]["changes"][0]["operation"] == (
+        "delete measure 'M' from table 'T'"
+    )
+    expected = (
+        "table T\n"
+        "\tcolumn A\n"
+        "\t\tdataType: int64\n"
+        "\n"
+        "\t// keep comment\n"
+        "\t/// Detached\n"
+        "\t/// block\n"
+        "\n"
+        "\tmeasure N = 1\n"
+    )
+    assert (model / "definition" / "tables" / "T.tmdl").read_text(encoding="utf-8") == expected
+
+
+def test_measure_delete_preserves_crlf_bom_and_missing_final_newline(tmp_path: Path) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        "",
+    )
+    table_file = model / "definition" / "tables" / "T.tmdl"
+    raw = b"\xef\xbb\xbftable T\r\n\tcolumn A\r\n\t\tdataType: int64\r\n\r\n\tmeasure M = 1"
+    table_file.write_bytes(raw)
+    result = _invoke(
+        "delete",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "M",
+        "--json",
+    )
+    assert result.exit_code == 0, result.output
+    expected = b"\xef\xbb\xbftable T\r\n\tcolumn A\r\n\t\tdataType: int64\r\n\r\n"
+    assert table_file.read_bytes() == expected
+
+
+def test_measure_delete_missing_targets_fail_closed(tmp_path: Path) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        ("table T\n\tcolumn A\n\t\tdataType: int64\n\n\tmeasure M = SUM(T[A])\n"),
+    )
+    before = _snapshot(model)
+    missing_table = _invoke(
+        "delete",
+        "--model",
+        str(model),
+        "--table",
+        "Nope",
+        "--name",
+        "M",
+        "--json",
+    )
+    assert missing_table.exit_code == 1
+    assert json.loads(missing_table.stdout)["error"]["code"] == "table.not-found"
+
+    missing_measure = _invoke(
+        "delete",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "Nope",
+        "--json",
+    )
+    assert missing_measure.exit_code == 1
+    assert json.loads(missing_measure.stdout)["error"]["code"] == "measure.not-found"
+    assert _snapshot(model) == before
+
+
+def test_measure_update_flag_pairs_set_unset_and_clear_is_hidden(tmp_path: Path) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        (
+            "table T\n"
+            "\tcolumn A\n"
+            "\t\tdataType: int64\n"
+            "\n"
+            "\tmeasure M = SUM(T[A])\n"
+            "\t\tisHidden: false\n"
+        ),
+    )
+    table_file = model / "definition" / "tables" / "T.tmdl"
+    set_true = _invoke(
+        "update",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "M",
+        "--is-hidden",
+        "--json",
+    )
+    assert set_true.exit_code == 0, set_true.output
+    assert (
+        (model / "definition" / "tables" / "T.tmdl")
+        .read_text(encoding="utf-8")
+        .endswith("\tmeasure M = SUM(T[A])\n\t\tisHidden\n")
+    )
+
+    no_op_clear_absent = _invoke(
+        "update",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "M",
+        "--clear",
+        "display-folder",
+        "--json",
+    )
+    assert no_op_clear_absent.exit_code == 0, no_op_clear_absent.output
+    assert json.loads(no_op_clear_absent.stdout)["data"]["plan"] == {
+        "changes": [],
+        "diagnostics": [],
+    }
+    mtime = table_file.stat().st_mtime_ns
+    set_false = _invoke(
+        "update",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "M",
+        "--no-is-hidden",
+        "--json",
+    )
+    assert set_false.exit_code == 0, set_false.output
+    assert table_file.read_text(encoding="utf-8").endswith("\tmeasure M = SUM(T[A])\n")
+    assert table_file.stat().st_mtime_ns >= mtime
+
+    add_flag = _invoke(
+        "update",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "M",
+        "--is-hidden",
+        "--json",
+    )
+    assert add_flag.exit_code == 0, add_flag.output
+    clear_flag = _invoke(
+        "update",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "M",
+        "--clear",
+        "is-hidden",
+        "--json",
+    )
+    assert clear_flag.exit_code == 0, clear_flag.output
+    assert table_file.read_text(encoding="utf-8").endswith("\tmeasure M = SUM(T[A])\n")
+
+
+def test_measure_update_rejects_unknown_clear_field_and_clear_expression(tmp_path: Path) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        (
+            "table T\n"
+            "\tcolumn A\n"
+            "\t\tdataType: int64\n"
+            "\n"
+            "\tmeasure M = SUM(T[A])\n"
+            '\t\tformatString: "0"\n'
+        ),
+    )
+    table_file = model / "definition" / "tables" / "T.tmdl"
+    before = table_file.read_bytes()
+    invalid = _invoke(
+        "update",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "M",
+        "--clear",
+        "lineage-tag",
+        "--json",
+    )
+    assert invalid.exit_code == 2
+    assert json.loads(invalid.stdout)["error"]["code"] == "cli.usage.invalid-value"
+    assert table_file.read_bytes() == before
+
+    clear_expression = _invoke(
+        "update",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "M",
+        "--clear",
+        "expression",
+        "--json",
+    )
+    assert clear_expression.exit_code == 0, clear_expression.output
+    assert table_file.read_text(encoding="utf-8").endswith('\tmeasure M\n\t\tformatString: "0"\n')
+
+
+def test_measure_update_expression_noop_preserves_original_form(tmp_path: Path) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        (
+            "table T\n"
+            "\tcolumn A\n"
+            "\t\tdataType: int64\n"
+            "\n"
+            "\tmeasure M =\n"
+            "\t\t\tVAR x = SUM(T[A])\n"
+            "\t\t\tRETURN x\n"
+        ),
+    )
+    table_file = model / "definition" / "tables" / "T.tmdl"
+    before = table_file.read_bytes()
+    mtime = table_file.stat().st_mtime_ns
+    result = _invoke(
+        "update",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "M",
+        "--expression",
+        "VAR x = SUM(T[A])\nRETURN x",
+        "--json",
+    )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["data"]["plan"] == {"changes": [], "diagnostics": []}
+    assert payload["data"]["applied"] is False
+    assert table_file.read_bytes() == before
+    assert table_file.stat().st_mtime_ns == mtime
+
+
+def test_measure_update_preserves_property_spelling_and_equals_delimiter(tmp_path: Path) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        (
+            "table T\n"
+            "\tcolumn A\n"
+            "\t\tdataType: int64\n"
+            "\n"
+            "\tmeasure M = SUM(T[A])\n"
+            '\t\tFormatString = "0"\n'
+        ),
+    )
+    result = _invoke(
+        "update",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "M",
+        "--format-string",
+        "#,0",
+        "--json",
+    )
+    assert result.exit_code == 0, result.output
+    assert (
+        (model / "definition" / "tables" / "T.tmdl")
+        .read_text(encoding="utf-8")
+        .endswith('\tmeasure M = SUM(T[A])\n\t\tFormatString = "#,0"\n')
+    )
+
+
+def test_measure_delete_preserves_opaque_siblings_and_dry_run_touches_nothing(
+    tmp_path: Path,
+) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        (
+            "table T\n"
+            "\tcolumn A\n"
+            "\t\tdataType: int64\n"
+            "\n"
+            "\t/// Attached\n"
+            "\tmeasure M = SUM(T[A])\n"
+            "\t\tfutureFlag\n"
+            '\t\tannotation PBI_Keep = {"k":1}\n'
+            "\n"
+            '\tannotation PBI_Table = {"table":true}\n'
+        ),
+    )
+    table_file = model / "definition" / "tables" / "T.tmdl"
+    before = _snapshot(model)
+    dry = _invoke(
+        "delete",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "M",
+        "--dry-run",
+        "--json",
+    )
+    assert dry.exit_code == 0, dry.output
+    payload = json.loads(dry.stdout)
+    assert payload["data"]["applied"] is False
+    assert payload["data"]["changed_files"] == []
+    assert _snapshot(model) == before
+    assert not list(model.rglob("*.tmp"))
+
+    applied = _invoke(
+        "delete",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "M",
+        "--json",
+    )
+    assert applied.exit_code == 0, applied.output
+    expected = (
+        'table T\n\tcolumn A\n\t\tdataType: int64\n\n\tannotation PBI_Table = {"table":true}\n'
+    )
+    assert table_file.read_text(encoding="utf-8") == expected
+
+
+def test_measure_delete_without_final_newline_preserves_trailing_bytes(tmp_path: Path) -> None:
+    model = _write_model(tmp_path / "M.SemanticModel", "")
+    table_file = model / "definition" / "tables" / "T.tmdl"
+    table_file.write_bytes(
+        b"table T\n\tcolumn A\n\t\tdataType: int64\n\n\tmeasure M = 1\n\tmeasure N = 2"
+    )
+    result = _invoke(
+        "delete",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "M",
+        "--json",
+    )
+    assert result.exit_code == 0, result.output
+    assert table_file.read_bytes() == (
+        b"table T\n\tcolumn A\n\t\tdataType: int64\n\n\tmeasure N = 2"
+    )

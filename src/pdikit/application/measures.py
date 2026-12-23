@@ -6,21 +6,27 @@ from dataclasses import dataclass
 from hashlib import sha256
 from typing import TYPE_CHECKING
 
+from pdikit.application.measure_targets import (
+    expression_empty_diagnostic,
+    indent_unit,
+    line_for_offset,
+    primary_table_site,
+)
 from pdikit.application.mutation import PlanRefusedError
 from pdikit.domain.change_plan import ChangePlan, FileChange, PlannedChange, PlanTarget
 from pdikit.domain.dax import is_effectively_empty_dax
-from pdikit.domain.diagnostics import Diagnostic
-from pdikit.domain.document import IndentStyle, NodeKind
+from pdikit.domain.document import NodeKind
 from pdikit.domain.tmdl_render import (
     normalize_expression_text,
     normalize_newlines,
     render_measure_lines,
 )
-from pdikit.domain.values import ObjectName, Severity
+from pdikit.domain.values import ObjectName
 from pdikit.errors import PdikitError
 
 if TYPE_CHECKING:
-    from pdikit.domain.document import TmdlDocument, TmdlLine, TmdlNode
+    from pdikit.domain.diagnostics import Diagnostic
+    from pdikit.domain.document import TmdlDocument, TmdlNode
     from pdikit.domain.snapshot import Measure
     from pdikit.ports.model_store import LoadedModel
 
@@ -54,116 +60,6 @@ class ListedMeasure:
     expression: str | None
 
 
-@dataclass(frozen=True, slots=True)
-class _Site:
-    document: TmdlDocument
-    node: TmdlNode
-
-
-def _line_for_offset(document: TmdlDocument, offset: int) -> tuple[int, TmdlLine]:
-    for index, line in enumerate(document.lines):
-        if line.start <= offset <= line.content_end:
-            return index, line
-    raise PlanRefusedError(
-        code="validation.failed",
-        message="The target declaration span could not be resolved to one source line.",
-        hint="Repair the target declaration and retry the mutation.",
-    )
-
-
-def _indent_unit(document: TmdlDocument) -> str:
-    if document.indent_style is IndentStyle.SPACES:
-        return " " * max(document.indent_width, 1)
-    return "\t"
-
-
-def _table_sites(loaded: LoadedModel, table_name: ObjectName) -> tuple[_Site, ...]:
-    return tuple(
-        _Site(document=document, node=node)
-        for document in loaded.documents
-        for node in document.nodes
-        if node.kind is NodeKind.DECLARATION
-        and (node.keyword or "").casefold() == "table"
-        and node.name is not None
-        and node.name == table_name
-    )
-
-
-def _primary_site(
-    loaded: LoadedModel,
-    table_name: ObjectName,
-    baseline_errors: tuple[Diagnostic, ...],
-) -> _Site:
-    sites = _table_sites(loaded, table_name)
-    if not sites:
-        raise PlanRefusedError(
-            code="table.not-found",
-            message=f"Table '{table_name.value}' was not found.",
-            hint="Pass --table with an existing table name.",
-        )
-    ambiguity = _scope_ambiguity_errors(table_name, sites, baseline_errors)
-    if ambiguity:
-        raise PlanRefusedError(
-            code="validation.failed",
-            message=f"Validation failed with {len(ambiguity)} error(s).",
-            hint="Fix the ambiguous declaration or property and retry the mutation.",
-            diagnostics=ambiguity,
-        )
-    expected = f"tables/{table_name.value}.tmdl".casefold()
-    dedicated = tuple(
-        site for site in sites if site.document.document_id.value.casefold() == expected
-    )
-    pool = dedicated or sites
-    if len(pool) > 1 and pool[0].document.document_id == pool[1].document.document_id:
-        raise PlanRefusedError(
-            code="validation.failed",
-            message=f"Table '{table_name.value}' has more than one declaration in one document.",
-            hint="Remove the duplicate declaration and retry the mutation.",
-        )
-    return pool[0]
-
-
-_AMBIGUITY_ERROR_IDS = frozenset(
-    {
-        "model.duplicate-declaration",
-        "model.duplicate-child",
-        "tmdl.duplicate-property",
-    }
-)
-
-
-def _scope_ambiguity_errors(
-    table_name: ObjectName,
-    sites: tuple[_Site, ...],
-    baseline_errors: tuple[Diagnostic, ...],
-) -> tuple[Diagnostic, ...]:
-    spans = tuple(
-        (site.document.document_id, site.node.full_span.start, site.node.full_span.end)
-        for site in sites
-    )
-    folded_name = table_name.value.casefold()
-    related: list[Diagnostic] = []
-    for diagnostic in baseline_errors:
-        if diagnostic.id not in _AMBIGUITY_ERROR_IDS:
-            continue
-        sources = (diagnostic.source, *diagnostic.related_sources)
-        touches_scope = any(
-            source is not None
-            and any(
-                source.document == document and start <= source.start < end
-                for document, start, end in spans
-            )
-            for source in sources
-        )
-        mentions_table = (
-            diagnostic.id == "model.duplicate-declaration"
-            and f"table '{folded_name}'" in diagnostic.message.casefold()
-        )
-        if touches_scope or mentions_table:
-            related.append(diagnostic)
-    return tuple(related)
-
-
 def _measure_count(node: TmdlNode) -> int:
     return sum(
         1
@@ -179,7 +75,7 @@ def _insert_child_lines(
 ) -> str:
     has_children = bool(parent.children)
     base_offset = parent.children[-1].full_span.end if has_children else parent.span.end
-    _, base_line = _line_for_offset(document, base_offset)
+    _, base_line = line_for_offset(document, base_offset)
     eol = document.eol_style
     block_text = eol.join(block_lines)
     if base_line.eol == "":
@@ -190,15 +86,6 @@ def _insert_child_lines(
     prefix = eol if has_children else ""
     suffix = eol
     return document.text[:offset] + prefix + block_text + suffix + document.text[offset:]
-
-
-def _expression_empty_diagnostic() -> Diagnostic:
-    return Diagnostic(
-        id="dax.syntax.empty-expression",
-        severity=Severity.ERROR,
-        message="Expression is empty.",
-        hint="Provide a non-empty DAX expression.",
-    )
 
 
 def _same_measure(
@@ -246,12 +133,12 @@ def add_measure_plan(
             code="validation.failed",
             message="Validation failed with 1 error.",
             hint="Provide a non-empty DAX expression.",
-            diagnostics=(_expression_empty_diagnostic(),),
+            diagnostics=(expression_empty_diagnostic(),),
         )
     description = (
         normalize_newlines(request.description) if request.description is not None else None
     )
-    site = _primary_site(loaded, table_name, baseline_errors)
+    site = primary_table_site(loaded, table_name, baseline_errors)
     existing = table.measure(measure_name)
     if existing is not None and _same_measure(
         existing,
@@ -261,8 +148,8 @@ def add_measure_plan(
     ):
         return ChangePlan()
     document = site.document
-    _, header_line = _line_for_offset(document, site.node.span.end)
-    declaration_indent = header_line.indent + _indent_unit(document)
+    _, header_line = line_for_offset(document, site.node.span.end)
+    declaration_indent = header_line.indent + indent_unit(document)
     block_lines = render_measure_lines(
         name=request.name,
         expression=expression,
@@ -271,7 +158,7 @@ def add_measure_plan(
         display_folder=request.display_folder,
         is_hidden=request.is_hidden,
         declaration_indent=declaration_indent,
-        indent_unit=_indent_unit(document),
+        indent_unit=indent_unit(document),
     )
     new_text = _insert_child_lines(document, site.node, block_lines)
     before_count = _measure_count(site.node)

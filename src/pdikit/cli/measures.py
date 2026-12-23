@@ -15,6 +15,13 @@ from pdikit.adapters.dax import LocalDaxAnalyzer
 from pdikit.adapters.tmdl.discovery import discover_model
 from pdikit.adapters.tmdl.store import LocalModelStore, rebuild_loaded_model
 from pdikit.application.inspect import inspect_model
+from pdikit.application.measure_updates import (
+    MeasureDeleteRequest,
+    MeasureUpdateRequest,
+    delete_measure_plan,
+    update_measure_plan,
+    validate_measure_update_request,
+)
 from pdikit.application.measures import (
     MeasureAddRequest,
     add_measure_plan,
@@ -44,7 +51,9 @@ if TYPE_CHECKING:
 __all__ = [
     "build_measure_list_payload",
     "measure_add_command",
+    "measure_delete_command",
     "measure_list_command",
+    "measure_update_command",
     "render_measure_list_human",
 ]
 
@@ -111,6 +120,22 @@ def _render_plan_human(result: MutationResult) -> str:
     return "\n".join(lines)
 
 
+def _emit_mutation_success(command: str, result: MutationResult, *, json_output: bool) -> None:
+    payload: dict[str, JsonValue] = {
+        "plan": _plan_payload(result.plan).model_dump(mode="json"),
+        "applied": result.applied,
+        "changed_files": [str(item) for item in result.changed_files],
+    }
+    warning_models = to_contract_diagnostics(result.warnings)
+    if json_output:
+        envelope = envelope_success(command, payload, warnings=warning_models)
+        click.echo(format_envelope_json(envelope))
+        return
+    for warning in warning_models:
+        click.echo(format_human_diagnostic(warning), err=True)
+    click.echo(_render_plan_human(result))
+
+
 def _read_expression_file(path: Path) -> str:
     try:
         return path.read_text(encoding="utf-8-sig")
@@ -123,31 +148,39 @@ def _read_expression_file(path: Path) -> str:
         ) from exc
 
 
-def _resolve_expression(expression: str | None, expression_file: Path | None) -> str:
+def _read_expression_source(expression_file: Path) -> str:
+    if str(expression_file) == "-":
+        text: object = sys.stdin.read()
+        return text if isinstance(text, str) else str(text)
+    return _read_expression_file(expression_file)
+
+
+def _resolve_optional_expression(
+    expression: str | None,
+    expression_file: Path | None,
+) -> str | None:
     if expression is not None and expression_file is not None:
         raise PdikitError(
             code="cli.usage.conflicting-options",
             message="Options --expression and --expression-file are mutually exclusive.",
             hint="Provide only one of --expression or --expression-file.",
         )
-    if expression is None and expression_file is None:
-        raise PdikitError(
-            code="cli.usage.missing-option",
-            message="Missing required option '--expression' or '--expression-file'.",
-            hint="Provide the measure expression with --expression or --expression-file.",
-        )
     if expression is not None:
         return expression
     if expression_file is None:
+        return None
+    return _read_expression_source(expression_file)
+
+
+def _resolve_expression(expression: str | None, expression_file: Path | None) -> str:
+    resolved = _resolve_optional_expression(expression, expression_file)
+    if resolved is None:
         raise PdikitError(
             code="cli.usage.missing-option",
             message="Missing required option '--expression' or '--expression-file'.",
             hint="Provide the measure expression with --expression or --expression-file.",
         )
-    if str(expression_file) == "-":
-        text: object = sys.stdin.read()
-        return text if isinstance(text, str) else str(text)
-    return _read_expression_file(expression_file)
+    return resolved
 
 
 def _measure_add(  # noqa: PLR0913 - CLI options are passed through explicitly
@@ -191,19 +224,7 @@ def _measure_add(  # noqa: PLR0913 - CLI options are passed through explicitly
         dry_run=dry_run,
     )
     _raise_failure(result)
-    payload: dict[str, JsonValue] = {
-        "plan": _plan_payload(result.plan).model_dump(mode="json"),
-        "applied": result.applied,
-        "changed_files": [str(item) for item in result.changed_files],
-    }
-    warning_models = to_contract_diagnostics(result.warnings)
-    if json_output:
-        envelope = envelope_success("measure add", payload, warnings=warning_models)
-        click.echo(format_envelope_json(envelope))
-        return
-    for warning in warning_models:
-        click.echo(format_human_diagnostic(warning), err=True)
-    click.echo(_render_plan_human(result))
+    _emit_mutation_success("measure add", result, json_output=json_output)
 
 
 def _expression_summary(expression: str | None) -> str:
@@ -380,3 +401,174 @@ def measure_list_command(
 ) -> None:
     """Run ``pdikit measure list``."""
     _measure_list(model_path, table_name=table_name, json_output=json_output)
+
+
+def _measure_update(  # noqa: PLR0913 - CLI options are passed through explicitly
+    *,
+    model_path: Path | None,
+    table_name: str,
+    measure_name: str,
+    expression: str | None,
+    expression_file: Path | None,
+    format_string: str | None,
+    display_folder: str | None,
+    description: str | None,
+    is_hidden: bool | None,
+    clear_fields: tuple[str, ...],
+    dry_run: bool,
+    json_output: bool,
+) -> None:
+    resolved_expression = _resolve_optional_expression(expression, expression_file)
+    request = MeasureUpdateRequest(
+        table=table_name,
+        name=measure_name,
+        expression=resolved_expression,
+        format_string=format_string,
+        display_folder=display_folder,
+        description=description,
+        is_hidden=is_hidden,
+        clear=clear_fields,
+    )
+    validate_measure_update_request(request)
+    result = execute_mutation(
+        model_path,
+        cwd=Path.cwd(),
+        store=LocalModelStore(),
+        locate_model=discover_model,
+        analyzer=LocalDaxAnalyzer(),
+        rebuild_model=rebuild_loaded_model,
+        build_plan=lambda loaded, baseline: update_measure_plan(loaded, baseline, request),
+        dry_run=dry_run,
+    )
+    _raise_failure(result)
+    _emit_mutation_success("measure update", result, json_output=json_output)
+
+
+def _measure_delete(
+    *,
+    model_path: Path | None,
+    table_name: str,
+    measure_name: str,
+    dry_run: bool,
+    json_output: bool,
+) -> None:
+    if table_name == "" or measure_name == "":
+        raise PdikitError(
+            code="cli.usage.invalid-value",
+            message="Table and measure names must not be empty.",
+            hint="Provide non-empty values for --table and --name.",
+        )
+    request = MeasureDeleteRequest(table=table_name, name=measure_name)
+    result = execute_mutation(
+        model_path,
+        cwd=Path.cwd(),
+        store=LocalModelStore(),
+        locate_model=discover_model,
+        analyzer=LocalDaxAnalyzer(),
+        rebuild_model=rebuild_loaded_model,
+        build_plan=lambda loaded, baseline: delete_measure_plan(loaded, baseline, request),
+        dry_run=dry_run,
+    )
+    _raise_failure(result)
+    _emit_mutation_success("measure delete", result, json_output=json_output)
+
+
+@click.command(
+    name="update",
+    cls=PdikitCommand,
+    help="Partially update an existing measure.",
+)
+@click.option("--table", "table_name", required=True, help="Target table name.")
+@click.option("--name", "measure_name", required=True, help="Target measure name.")
+@click.option("--expression", "expression", default=None, help="Replacement DAX expression.")
+@click.option(
+    "--expression-file",
+    "expression_file",
+    type=click.Path(path_type=Path),
+    default=None,
+    help="Read the replacement DAX expression from a file, or - for stdin.",
+)
+@click.option("--format-string", default=None, help="Canonical formatString property.")
+@click.option("--display-folder", default=None, help="Canonical displayFolder property.")
+@click.option("--description", default=None, help="Description block text.")
+@click.option("--is-hidden/--no-is-hidden", default=None, help="Set or unset the isHidden flag.")
+@click.option(
+    "--clear",
+    "clear_fields",
+    multiple=True,
+    help=(
+        "Clear one field (repeatable): expression, format-string, "
+        "display-folder, description, is-hidden."
+    ),
+)
+@click.option("--dry-run", is_flag=True, help="Return the change plan without modifying files.")
+@click.option(
+    "--model",
+    "model_path",
+    type=click.Path(path_type=Path),
+    help="Path to a semantic model folder, definition folder, or model.tmdl file.",
+)
+@click.option("--json", "json_output", is_flag=True, help="Emit a JSON envelope on stdout.")
+def measure_update_command(  # noqa: PLR0913 - Click command signature matches CLI options
+    *,
+    table_name: str,
+    measure_name: str,
+    expression: str | None,
+    expression_file: Path | None,
+    format_string: str | None,
+    display_folder: str | None,
+    description: str | None,
+    is_hidden: bool | None,
+    clear_fields: tuple[str, ...],
+    dry_run: bool,
+    model_path: Path | None,
+    json_output: bool,
+) -> None:
+    """Run ``pdikit measure update``."""
+    _measure_update(
+        model_path=model_path,
+        table_name=table_name,
+        measure_name=measure_name,
+        expression=expression,
+        expression_file=expression_file,
+        format_string=format_string,
+        display_folder=display_folder,
+        description=description,
+        is_hidden=is_hidden,
+        clear_fields=clear_fields,
+        dry_run=dry_run,
+        json_output=json_output,
+    )
+
+
+@click.command(
+    name="delete",
+    cls=PdikitCommand,
+    help="Delete an existing measure.",
+)
+@click.option("--table", "table_name", required=True, help="Target table name.")
+@click.option("--name", "measure_name", required=True, help="Target measure name.")
+@click.option("--dry-run", is_flag=True, help="Return the change plan without modifying files.")
+@click.option(
+    "--model",
+    "model_path",
+    type=click.Path(path_type=Path),
+    help="Path to a semantic model folder, definition folder, or model.tmdl file.",
+)
+@click.option("--json", "json_output", is_flag=True, help="Emit a JSON envelope on stdout.")
+def measure_delete_command(
+    *,
+    table_name: str,
+    measure_name: str,
+    dry_run: bool,
+    model_path: Path | None,
+    json_output: bool,
+) -> None:
+    """Run ``pdikit measure delete``."""
+    _measure_delete(
+        model_path=model_path,
+        table_name=table_name,
+        measure_name=measure_name,
+        dry_run=dry_run,
+        json_output=json_output,
+    )

@@ -11,7 +11,12 @@ import click
 from pdikit import __version__
 from pdikit.cli.base import PdikitCommand, PdikitGroup, json_requested
 from pdikit.cli.inspect import inspect_command
-from pdikit.cli.measures import measure_add_command, measure_list_command
+from pdikit.cli.measures import (
+    measure_add_command,
+    measure_delete_command,
+    measure_list_command,
+    measure_update_command,
+)
 from pdikit.cli.validate import validate_command
 from pdikit.errors import PdikitError
 from pdikit.logging import (
@@ -158,8 +163,8 @@ model_group.add_command(validate_command)
 
 measure_group = _placeholder_group("measure", "Add, update, delete, or list measures.")
 measure_group.add_command(measure_add_command)
-measure_group.add_command(_command("update", "Update an existing measure.", mutation=True))
-measure_group.add_command(_command("delete", "Delete an existing measure.", mutation=True))
+measure_group.add_command(measure_update_command)
+measure_group.add_command(measure_delete_command)
 measure_group.add_command(measure_list_command)
 
 table_group = _placeholder_group("table", "Add, update, or delete tables.")
