@@ -11,6 +11,7 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 import click
+import pytest
 import yaml
 from click.testing import CliRunner
 
@@ -34,8 +35,6 @@ from pdikit.skills import MAX_FILE_CHARS, MAX_FILE_LINES, parse_frontmatter
 
 if TYPE_CHECKING:
     from importlib.resources.abc import Traversable
-
-    import pytest
 
 EXPECTED_REFERENCES = {
     "pdikit": "references/contract.md",
@@ -359,3 +358,115 @@ def test_documented_workflow_examples_execute_against_the_real_cli(
                 assert payload["ok"] is True
                 executed += 1
     assert executed >= 4
+
+
+_COMMAND_GROUPS = frozenset({"model", "measure", "table", "column", "relationship", "skills"})
+
+
+def _is_bare_command_token(normalized: str) -> bool:
+    tokens = normalized.split()
+    return len(tokens) >= 2 and tokens[0] in _COMMAND_GROUPS
+
+
+def _command_problems(relative: str, text: str) -> list[str]:
+    problems: list[str] = []
+    for argv in (*_extract_fenced_commands(text), *_extract_inline_commands(text)):
+        try:
+            _resolve_pdikit_command(argv)
+        except AssertionError as exc:
+            problems.append(f"{relative}: {exc}")
+    for token in re.findall(r"`([^`\n]+)`", text):
+        normalized = " ".join(token.split())
+        if not _is_bare_command_token(normalized):
+            continue
+        try:
+            _resolve_pdikit_command(["pdikit", *shlex.split(normalized)])
+        except AssertionError as exc:
+            problems.append(f"{relative}: {exc}")
+    return problems
+
+
+def _field_problems(relative: str, text: str) -> list[str]:
+    problems: list[str] = []
+    for token in re.findall(r"`([^`\n]+)`", text):
+        if not _DOTTED_TOKEN.fullmatch(token):
+            continue
+        if PurePosixPath(token).suffix in FILE_EXTENSIONS:
+            continue
+        if token in _ENVELOPE_FIELD_PATHS or is_registered_code(token):
+            continue
+        problems.append(f"{relative}: unknown id/field token {token}")
+    return problems
+
+
+def _forbidden_code_problems(relative: str, text: str, codes: tuple[str, ...]) -> list[str]:
+    if relative in ID_ALLOWED_FILES:
+        return []
+    return [
+        f"{relative}: forbidden error id {code}"
+        for code in codes
+        if re.search(rf"(?<![A-Za-z0-9.-]){re.escape(code)}(?![A-Za-z0-9.-])", text)
+    ]
+
+
+def _contract_sync_problems(markdown: dict[str, str]) -> list[str]:
+    """Return every command, code, or field drift found in skill Markdown."""
+    registered_codes = tuple(spec.code for spec in CODE_REGISTRY)
+    problems: list[str] = []
+    for relative, text in markdown.items():
+        problems.extend(_command_problems(relative, text))
+        problems.extend(_field_problems(relative, text))
+        problems.extend(_forbidden_code_problems(relative, text, registered_codes))
+    return problems
+
+
+def test_contract_sync_checker_reports_no_problems_for_bundled_skills() -> None:
+    assert _contract_sync_problems(_all_markdown_files()) == []
+
+
+@pytest.mark.parametrize(
+    ("relative", "addition", "expected_fragment"),
+    [
+        (
+            "pdikit/SKILL.md",
+            "\n\n```bash\npdikit measure frobnicate --json\n```\n",
+            "unknown command path token 'frobnicate'",
+        ),
+        (
+            "pdikit/SKILL.md",
+            "\n\nRun `pdikit model inspect --bogus`.\n",
+            "invalid documented command ['pdikit', 'model', 'inspect', '--bogus']",
+        ),
+        (
+            "pdikit-measure-authoring/SKILL.md",
+            "\n\nRun `measure frobnicate`.\n",
+            "unknown command path token 'frobnicate'",
+        ),
+        (
+            "pdikit/SKILL.md",
+            "\n\nUse `validation.not-real`.\n",
+            "unknown id/field token validation.not-real",
+        ),
+        (
+            "pdikit/SKILL.md",
+            "\n\nRead `data.not_a_field`.\n",
+            "unknown id/field token data.not_a_field",
+        ),
+        (
+            "pdikit-model-editing/SKILL.md",
+            "\n\nHandle `model.missing-definition`.\n",
+            "forbidden error id model.missing-definition",
+        ),
+    ],
+)
+def test_contract_sync_checker_detects_deliberate_drift(
+    relative: str,
+    addition: str,
+    expected_fragment: str,
+) -> None:
+    markdown = _all_markdown_files()
+    markdown[relative] = f"{markdown[relative]}{addition}"
+
+    problems = _contract_sync_problems(markdown)
+
+    assert any(expected_fragment in problem for problem in problems), problems
