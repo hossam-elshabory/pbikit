@@ -19,7 +19,6 @@ from pdikit.application.tmdl_edit import (
     LineInsertion,
     LineReplacement,
     apply_line_edits,
-    line_index_for_offset,
 )
 from pdikit.application.tmdl_nodes import (
     bool_property_value,
@@ -28,7 +27,7 @@ from pdikit.application.tmdl_nodes import (
     find_flag,
     header_line_index,
     properties_insertion_anchor,
-    unresolved_span_error,
+    remove_declaration_text,
 )
 from pdikit.domain.change_plan import ChangePlan, FileChange, PlannedChange, PlanTarget
 from pdikit.domain.dax import (
@@ -531,26 +530,6 @@ def _is_wholly_table_document(document: TmdlDocument, table_name: ObjectName) ->
     )
 
 
-def _remove_table_declaration_text(document: TmdlDocument, node: TmdlNode) -> str:
-    start_line = line_index_for_offset(document, node.span.start)
-    end_line = line_index_for_offset(document, node.full_span.end)
-    if end_line < start_line:
-        raise unresolved_span_error()
-    previous_index = start_line - 1
-    next_index = end_line + 1
-    if (
-        previous_index >= 0
-        and next_index < len(document.lines)
-        and document.lines[previous_index].is_blank
-        and document.lines[next_index].is_blank
-    ):
-        end_line = next_index
-    return apply_line_edits(
-        document,
-        replacements=(LineReplacement(start_line, end_line, ()),),
-    )
-
-
 def _resolve_delete_sites(
     loaded: LoadedModel,
     baseline_errors: tuple[Diagnostic, ...],
@@ -632,7 +611,7 @@ def _delete_file_changes(
                 )
             )
             continue
-        new_text = _remove_table_declaration_text(site.document, site.node)
+        new_text = remove_declaration_text(site.document, site.node)
         if new_text == site.document.text:
             continue
         if (

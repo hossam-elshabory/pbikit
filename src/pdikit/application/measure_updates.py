@@ -17,15 +17,17 @@ from pdikit.application.tmdl_edit import (
     LineInsertion,
     LineReplacement,
     apply_line_edits,
-    line_index_for_offset,
 )
 from pdikit.application.tmdl_nodes import (
     bool_property_value,
     child_line_range,
     description_lines_range,
+    equals_offset,
+    expression_end_line_index,
     find_flag,
     header_line_index,
     properties_insertion_anchor,
+    remove_declaration_text,
     unresolved_span_error,
 )
 from pdikit.domain.change_plan import ChangePlan, FileChange, PlannedChange, PlanTarget
@@ -142,34 +144,6 @@ def validate_measure_update_request(request: MeasureUpdateRequest) -> tuple[str,
     return clear_fields
 
 
-def _expression_end_line_index(
-    document: TmdlDocument,
-    node: TmdlNode,
-    header_index: int,
-) -> int:
-    if node.expression is None:
-        return header_index
-    if node.expression.form is ExpressionForm.INLINE:
-        return header_index
-    return line_index_for_offset(document, node.expression.raw_span.end)
-
-
-def _equals_offset(document: TmdlDocument, node: TmdlNode, header_index: int) -> int | None:
-    line = document.lines[header_index]
-    token_start = line.start + len(line.indent)
-    header_text = document.text[token_start : line.content_end]
-    position = len(node.keyword_raw or "measure")
-    while position < len(header_text) and header_text[position] in " \t":
-        position += 1
-    name_raw = node.name_raw or (node.name.value if node.name is not None else "")
-    position += len(name_raw)
-    while position < len(header_text) and header_text[position] in " \t":
-        position += 1
-    if position < len(header_text) and header_text[position] == "=":
-        return token_start + position
-    return None
-
-
 def _property_update_line(
     document: TmdlDocument, prop: TmdlNode, value: str
 ) -> tuple[int, int, str]:
@@ -202,13 +176,13 @@ class _UpdateEdits:
 
     def add_expression(self, desired_value: str | None, *, clear: bool) -> None:
         line = self.document.lines[self.header_index]
-        equals_offset = _equals_offset(self.document, self.node, self.header_index)
+        equals_pos = equals_offset(self.document, self.node, self.header_index)
         if clear:
-            if self.node.expression is None and equals_offset is None:
+            if self.node.expression is None and equals_pos is None:
                 return
-            if equals_offset is None:
+            if equals_pos is None:
                 raise unresolved_span_error()
-            prefix = self.document.text[line.start : equals_offset].rstrip(" \t")
+            prefix = self.document.text[line.start : equals_pos].rstrip(" \t")
             self.replacements.append(
                 LineReplacement(self.header_index, self.expression_end_index, (prefix,))
             )
@@ -218,11 +192,11 @@ class _UpdateEdits:
         current = self.node.expression.value if self.node.expression is not None else None
         if current == desired_value:
             return
-        if equals_offset is None:
+        if equals_pos is None:
             header_prefix = self.document.text[line.start : line.content_end].rstrip(" \t")
             prefix = f"{header_prefix} ="
         else:
-            prefix = self.document.text[line.start : equals_offset + 1]
+            prefix = self.document.text[line.start : equals_pos + 1]
         form, body = expression_form_and_lines(
             desired_value,
             declaration_indent=line.indent,
@@ -407,7 +381,7 @@ def update_measure_plan(
     header_index = header_line_index(document, node)
     header_line = document.lines[header_index]
     unit = indent_unit(document)
-    expression_end_index = _expression_end_line_index(document, node, header_index)
+    expression_end_index = expression_end_line_index(document, node, header_index)
     edits = _UpdateEdits(
         document=document,
         node=node,
@@ -494,23 +468,7 @@ def delete_measure_plan(
     )
     document = target.site.document
     node = target.site.node
-    start_line = line_index_for_offset(document, node.span.start)
-    end_line = line_index_for_offset(document, node.full_span.end)
-    if end_line < start_line:
-        raise unresolved_span_error()
-    previous_index = start_line - 1
-    next_index = end_line + 1
-    if (
-        previous_index >= 0
-        and next_index < len(document.lines)
-        and document.lines[previous_index].is_blank
-        and document.lines[next_index].is_blank
-    ):
-        end_line = next_index
-    new_text = apply_line_edits(
-        document,
-        replacements=(LineReplacement(start_line, end_line, ()),),
-    )
+    new_text = remove_declaration_text(document, node)
     if new_text == document.text:
         return ChangePlan()
     document_path = document.document_id.value

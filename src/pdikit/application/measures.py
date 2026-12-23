@@ -13,6 +13,7 @@ from pdikit.application.measure_targets import (
     primary_table_site,
 )
 from pdikit.application.mutation import PlanRefusedError
+from pdikit.application.tmdl_nodes import insert_child_lines
 from pdikit.domain.change_plan import ChangePlan, FileChange, PlannedChange, PlanTarget
 from pdikit.domain.dax import is_effectively_empty_dax
 from pdikit.domain.document import NodeKind
@@ -26,7 +27,7 @@ from pdikit.errors import PdikitError
 
 if TYPE_CHECKING:
     from pdikit.domain.diagnostics import Diagnostic
-    from pdikit.domain.document import TmdlDocument, TmdlNode
+    from pdikit.domain.document import TmdlNode
     from pdikit.domain.snapshot import Measure
     from pdikit.ports.model_store import LoadedModel
 
@@ -66,26 +67,6 @@ def _measure_count(node: TmdlNode) -> int:
         for child in node.children
         if child.kind is NodeKind.DECLARATION and (child.keyword or "").casefold() == "measure"
     )
-
-
-def _insert_child_lines(
-    document: TmdlDocument,
-    parent: TmdlNode,
-    block_lines: tuple[str, ...],
-) -> str:
-    has_children = bool(parent.children)
-    base_offset = parent.children[-1].full_span.end if has_children else parent.span.end
-    _, base_line = line_for_offset(document, base_offset)
-    eol = document.eol_style
-    block_text = eol.join(block_lines)
-    if base_line.eol == "":
-        offset = base_line.content_end
-        prefix = eol + (eol if has_children else "")
-        return document.text[:offset] + prefix + block_text + document.text[offset:]
-    offset = base_line.end
-    prefix = eol if has_children else ""
-    suffix = eol
-    return document.text[:offset] + prefix + block_text + suffix + document.text[offset:]
 
 
 def _same_measure(
@@ -160,7 +141,7 @@ def add_measure_plan(
         declaration_indent=declaration_indent,
         indent_unit=indent_unit(document),
     )
-    new_text = _insert_child_lines(document, site.node, block_lines)
+    new_text = insert_child_lines(document, site.node, block_lines)
     before_count = _measure_count(site.node)
     after_count = before_count + 1
     before_noun = "measure" if before_count == 1 else "measures"

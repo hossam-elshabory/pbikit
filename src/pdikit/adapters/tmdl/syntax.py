@@ -10,6 +10,7 @@ from pdikit.domain.refs import (
     canonical_ref_kind,
     ref_declaration_keywords,
 )
+from pdikit.domain.tmdl_values import ENUM_VALUES
 from pdikit.domain.values import ExpressionLanguage, ObjectName
 
 if TYPE_CHECKING:
@@ -204,36 +205,6 @@ KNOWN_PROPERTIES = frozenset(
 )
 
 PROPERTY_CANONICAL_CASING: Mapping[str, str] = {prop.casefold(): prop for prop in KNOWN_PROPERTIES}
-
-ENUM_VALUES: Mapping[str, tuple[str, ...]] = {
-    "datatype": (
-        "string",
-        "int64",
-        "double",
-        "decimal",
-        "dateTime",
-        "dateTimeOffset",
-        "boolean",
-        "binary",
-        "unknown",
-    ),
-    "summarizeby": (
-        "none",
-        "sum",
-        "count",
-        "average",
-        "min",
-        "max",
-        "distinctCount",
-        "default",
-    ),
-    "mode": ("import", "directQuery", "dual", "default", "composite", "calculationGroup"),
-    "crossfilteringbehavior": ("oneDirection", "bothDirections", "automatic"),
-    "fromcardinality": ("one", "many", "none", "oneToMany", "manyToOne", "oneToOne"),
-    "tocardinality": ("one", "many", "none", "oneToMany", "manyToOne", "oneToOne"),
-    "modelpermission": ("read", "readRefresh", "refresh", "administrator", "none"),
-    "valuefilterbehavior": ("automatic", "independent", "coupled"),
-}
 
 EXPRESSION_PROPERTY_LANGUAGES: Mapping[str, ExpressionLanguage] = {
     "source": ExpressionLanguage.M,

@@ -10,6 +10,11 @@ import click
 
 from pdikit import __version__
 from pdikit.cli.base import PdikitCommand, PdikitGroup, json_requested
+from pdikit.cli.columns import (
+    column_add_command,
+    column_delete_command,
+    column_update_command,
+)
 from pdikit.cli.inspect import inspect_command
 from pdikit.cli.measures import (
     measure_add_command,
@@ -178,9 +183,9 @@ table_group.add_command(table_update_command)
 table_group.add_command(table_delete_command)
 
 column_group = _placeholder_group("column", "Add, update, or delete columns.")
-column_group.add_command(_command("add", "Add a column to a table.", mutation=True))
-column_group.add_command(_command("update", "Update an existing column.", mutation=True))
-column_group.add_command(_command("delete", "Delete an existing column.", mutation=True))
+column_group.add_command(column_add_command)
+column_group.add_command(column_update_command)
+column_group.add_command(column_delete_command)
 
 relationship_group = _placeholder_group("relationship", "Add, update, or delete relationships.")
 relationship_group.add_command(

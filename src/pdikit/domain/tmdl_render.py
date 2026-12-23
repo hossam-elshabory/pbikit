@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from pdikit.domain.refs import REF_KINDS
-from pdikit.domain.values import ExpressionForm
+from pdikit.domain.values import ExpressionForm, ObjectName, parse_qualified_name
 
 __all__ = [
     "BARE_NAME_PATTERN",
@@ -15,8 +15,10 @@ __all__ = [
     "normalize_newlines",
     "quote_name",
     "quote_text",
+    "render_column_lines",
     "render_description",
     "render_measure_lines",
+    "render_reference_name",
     "render_table_lines",
 ]
 
@@ -206,4 +208,71 @@ def render_table_lines(
     """Render a complete canonical table declaration as lines without EOL."""
     lines: list[str] = list(render_description(description, declaration_indent))
     lines.append(f"{declaration_indent}table {quote_name(name)}")
+    return tuple(lines)
+
+
+def render_reference_name(raw: str) -> str | None:
+    """Render a plain or ``Table.Column`` reference value canonically, or ``None``."""
+    two_segments = parse_qualified_name(raw)
+    if two_segments is not None:
+        return f"{quote_name(two_segments.table.value)}.{quote_name(two_segments.name.value)}"
+    one_segment = parse_qualified_name(raw, default_table=ObjectName("_reference_"))
+    if one_segment is None:
+        return None
+    return quote_name(one_segment.name.value)
+
+
+def render_column_lines(  # noqa: C901, PLR0913 - one parameter per rendered column field
+    *,
+    name: str,
+    expression: str | None = None,
+    data_type: str | None = None,
+    source_column: str | None = None,
+    format_string: str | None = None,
+    display_folder: str | None = None,
+    summarize_by: str | None = None,
+    sort_by_column: str | None = None,
+    description: str | None = None,
+    is_hidden: bool = False,
+    declaration_indent: str,
+    indent_unit: str,
+) -> tuple[str, ...]:
+    """Render a complete canonical column declaration as lines without EOL."""
+    lines: list[str] = list(render_description(description, declaration_indent))
+    header = f"{declaration_indent}column {quote_name(name)}"
+    if expression is not None:
+        form, body = expression_form_and_lines(
+            expression,
+            declaration_indent=declaration_indent,
+            indent_unit=indent_unit,
+        )
+        expression_header = f"{header} ="
+        if form is ExpressionForm.INLINE:
+            lines.append(f"{expression_header} {body[0]}")
+        elif form is ExpressionForm.INDENTED:
+            lines.append(expression_header)
+            lines.extend(body)
+        else:
+            lines.append(f"{expression_header} ```")
+            lines.extend(body)
+            lines.append(f"{declaration_indent}{indent_unit}```")
+    else:
+        lines.append(header)
+    property_indent = declaration_indent + indent_unit
+    if data_type is not None:
+        lines.append(f"{property_indent}dataType: {data_type}")
+    if source_column is not None:
+        rendered_source = render_reference_name(source_column)
+        lines.append(f"{property_indent}sourceColumn: {rendered_source or source_column}")
+    if format_string is not None:
+        lines.append(f"{property_indent}formatString: {quote_text(format_string)}")
+    if display_folder is not None:
+        lines.append(f"{property_indent}displayFolder: {quote_text(display_folder)}")
+    if summarize_by is not None:
+        lines.append(f"{property_indent}summarizeBy: {summarize_by}")
+    if sort_by_column is not None:
+        rendered_sort = render_reference_name(sort_by_column)
+        lines.append(f"{property_indent}sortByColumn: {rendered_sort or sort_by_column}")
+    if is_hidden:
+        lines.append(f"{property_indent}isHidden")
     return tuple(lines)

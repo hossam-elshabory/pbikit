@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sys
 from io import StringIO
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -30,6 +29,7 @@ from pdikit.application.measures import (
 from pdikit.application.mutation import execute_mutation
 from pdikit.cli.base import PdikitCommand
 from pdikit.cli.convert import to_contract_diagnostics
+from pdikit.cli.expressions import resolve_expression, resolve_optional_expression
 from pdikit.cli.mutation_output import (
     emit_mutation_success,
     raise_mutation_failure,
@@ -58,53 +58,6 @@ __all__ = [
 _SUMMARY_LIMIT = 60
 
 
-def _read_expression_file(path: Path) -> str:
-    try:
-        return path.read_text(encoding="utf-8-sig")
-    except (OSError, UnicodeDecodeError) as exc:
-        raise PdikitError(
-            code="io.read-failed",
-            message="Failed to read the expression file.",
-            hint="Check that the expression file exists and is valid UTF-8 text.",
-            details={"document": path.name},
-        ) from exc
-
-
-def _read_expression_source(expression_file: Path) -> str:
-    if str(expression_file) == "-":
-        text: object = sys.stdin.read()
-        return text if isinstance(text, str) else str(text)
-    return _read_expression_file(expression_file)
-
-
-def _resolve_optional_expression(
-    expression: str | None,
-    expression_file: Path | None,
-) -> str | None:
-    if expression is not None and expression_file is not None:
-        raise PdikitError(
-            code="cli.usage.conflicting-options",
-            message="Options --expression and --expression-file are mutually exclusive.",
-            hint="Provide only one of --expression or --expression-file.",
-        )
-    if expression is not None:
-        return expression
-    if expression_file is None:
-        return None
-    return _read_expression_source(expression_file)
-
-
-def _resolve_expression(expression: str | None, expression_file: Path | None) -> str:
-    resolved = _resolve_optional_expression(expression, expression_file)
-    if resolved is None:
-        raise PdikitError(
-            code="cli.usage.missing-option",
-            message="Missing required option '--expression' or '--expression-file'.",
-            hint="Provide the measure expression with --expression or --expression-file.",
-        )
-    return resolved
-
-
 def _measure_add(  # noqa: PLR0913 - CLI options are passed through explicitly
     *,
     model_path: Path | None,
@@ -125,7 +78,7 @@ def _measure_add(  # noqa: PLR0913 - CLI options are passed through explicitly
             message="Table and measure names must not be empty.",
             hint="Provide non-empty values for --table and --name.",
         )
-    resolved_expression = _resolve_expression(expression, expression_file)
+    resolved_expression = resolve_expression(expression, expression_file)
     request = MeasureAddRequest(
         table=table_name,
         name=measure_name,
@@ -340,7 +293,7 @@ def _measure_update(  # noqa: PLR0913 - CLI options are passed through explicitl
     dry_run: bool,
     json_output: bool,
 ) -> None:
-    resolved_expression = _resolve_optional_expression(expression, expression_file)
+    resolved_expression = resolve_optional_expression(expression, expression_file)
     request = MeasureUpdateRequest(
         table=table_name,
         name=measure_name,
