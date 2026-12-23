@@ -7,10 +7,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from pdikit.adapters.tmdl.atomic import commit_plan_files
-from pdikit.domain.change_plan import ChangePlan, FileChange, PlannedChange, PlanTarget
-from pdikit.domain.values import DocumentId, ObjectName
-from pdikit.errors import PdikitError
+from pbikit.adapters.tmdl.atomic import commit_plan_files
+from pbikit.domain.change_plan import ChangePlan, FileChange, PlannedChange, PlanTarget
+from pbikit.domain.values import DocumentId, ObjectName
+from pbikit.errors import PbikitError
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -56,7 +56,7 @@ def test_partial_rename_failure_rolls_back_every_file_byte_identically(tmp_path:
             raise OSError(msg)
         source.replace(target)
 
-    with pytest.raises(PdikitError) as excinfo:
+    with pytest.raises(PbikitError) as excinfo:
         commit_plan_files(plan, replace=flaky_replace)
     assert excinfo.value.code == "io.commit-failed"
     assert first.read_bytes() == b"one\n"
@@ -119,7 +119,7 @@ def test_deletion_and_edit_commit_rolls_back_on_partial_failure(tmp_path: Path) 
             raise OSError(msg)
         source.replace(target)
 
-    with pytest.raises(PdikitError) as excinfo:
+    with pytest.raises(PbikitError) as excinfo:
         commit_plan_files(plan, replace=flaky_replace)
     assert excinfo.value.code == "io.commit-failed"
     assert existing.read_bytes() == b"old\n"

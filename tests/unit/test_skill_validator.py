@@ -7,9 +7,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-import pdikit
-import pdikit.skills.validator as validator_module
-from pdikit.skills import (
+import pbikit
+import pbikit.skills.validator as validator_module
+from pbikit.skills import (
     BUNDLED_SKILL_NAMES,
     SkillIssue,
     SkillScope,
@@ -24,8 +24,8 @@ from pdikit.skills import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-COMPATIBILITY = "Requires the pdikit CLI on PATH; operates offline on local TMDL semantic models."
-VERSION = pdikit.__version__
+COMPATIBILITY = "Requires the pbikit CLI on PATH; operates offline on local TMDL semantic models."
+VERSION = pbikit.__version__
 
 
 def _frontmatter(name: str, *, description: str = "Valid skill description.") -> str:
@@ -50,8 +50,8 @@ def _bundled_frontmatter(  # noqa: PLR0913 - test helper mirrors frontmatter fie
         f"compatibility: {compatibility}\n"
         f"{extra}"
         "metadata:\n"
-        f'  pdikit.skill-version: "{metadata_version}"\n'
-        f'  pdikit.min-cli-version: "{metadata_version}"\n'
+        f'  pbikit.skill-version: "{metadata_version}"\n'
+        f'  pbikit.min-cli-version: "{metadata_version}"\n'
         "---\n"
     )
 
@@ -196,14 +196,14 @@ def test_non_string_metadata_value_is_rejected(
             "name: demo-skill\n"
             "description: Valid description.\n"
             "metadata:\n"
-            "  pdikit.skill-version: 1\n"
+            "  pbikit.skill-version: 1\n"
             "---\n"
         ),
     )
 
     issues = validate_skill_directory(root)
 
-    issue = _find_issue(issues, path="SKILL.md", field="metadata.pdikit.skill-version")
+    issue = _find_issue(issues, path="SKILL.md", field="metadata.pbikit.skill-version")
     assert issue.message == "Input should be a valid string"
     assert issue.hint is not None
     assert "string keys to quoted string values" in issue.hint
@@ -554,7 +554,7 @@ def test_bundled_metadata_mismatched_package_version_is_rejected(
 
     issues = validate_skill_directory(root, scope=_bundled_scope("9.9.9"))
 
-    issue = _find_issue(issues, path="SKILL.md", field="metadata.pdikit.skill-version")
+    issue = _find_issue(issues, path="SKILL.md", field="metadata.pbikit.skill-version")
     assert "package version is '9.9.9'" in issue.message
     assert issue.hint is not None
 
@@ -759,7 +759,7 @@ def test_list_bundled_skills_fails_closed_when_skill_file_is_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _write_bundled_catalogue(tmp_path, write_skill)
-    (tmp_path / "pdikit" / "SKILL.md").unlink()
+    (tmp_path / "pbikit" / "SKILL.md").unlink()
     _use_bundled_root(monkeypatch, tmp_path)
 
     with pytest.raises(SkillValidationError) as exc_info:
@@ -767,7 +767,7 @@ def test_list_bundled_skills_fails_closed_when_skill_file_is_missing(
 
     report = exc_info.value.report
     issue = _find_issue(report.issues, path="SKILL.md")
-    assert issue.skill == "pdikit"
+    assert issue.skill == "pbikit"
     assert "is missing 'SKILL.md'" in issue.message
 
 
@@ -777,7 +777,7 @@ def test_list_bundled_skills_fails_closed_when_skill_file_is_unparsable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _write_bundled_catalogue(tmp_path, write_skill)
-    (tmp_path / "pdikit" / "SKILL.md").write_text("---\nname: [bad\n---\n", encoding="utf-8")
+    (tmp_path / "pbikit" / "SKILL.md").write_text("---\nname: [bad\n---\n", encoding="utf-8")
     _use_bundled_root(monkeypatch, tmp_path)
 
     with pytest.raises(SkillValidationError) as exc_info:
@@ -785,5 +785,5 @@ def test_list_bundled_skills_fails_closed_when_skill_file_is_unparsable(
 
     report = exc_info.value.report
     issue = _find_issue(report.issues, path="SKILL.md")
-    assert issue.skill == "pdikit"
+    assert issue.skill == "pbikit"
     assert "Invalid YAML frontmatter" in issue.message

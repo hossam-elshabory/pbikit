@@ -111,10 +111,10 @@ Tooling enforces formatting, import order, most lint rules, and type checking. R
 
 ## Bundled skills
 
-- Ship exactly four bundled skills with the locked names and descriptions: `pdikit`, `pdikit-measure-authoring`, `pdikit-model-editing`, and `pdikit-model-validation`.
-- Keep skill frontmatter to spec keys only, with `metadata.pdikit.skill-version` and `metadata.pdikit.min-cli-version` quoted and equal to the package version.
+- Ship exactly four bundled skills with the locked names and descriptions: `pbikit`, `pbikit-measure-authoring`, `pbikit-model-editing`, and `pbikit-model-validation`.
+- Keep skill frontmatter to spec keys only, with `metadata.pbikit.skill-version` and `metadata.pbikit.min-cli-version` quoted and equal to the package version.
 - Keep bundled skills Markdown-only (`SKILL.md` plus one-level `references/*.md`), under the 500-line and 20,000-character budgets, with every reference linked from `SKILL.md` and every link resolvable inside the skill root.
-- Teach workflow order, safety rules, and pitfalls in skill bodies; leave flag lists, command trees, and error catalogues to `pdikit --help` and the contract references.
+- Teach workflow order, safety rules, and pitfalls in skill bodies; leave flag lists, command trees, and error catalogues to `pbikit --help` and the contract references.
 - Keep skill examples executable against the real Click tree and the code/field names in sync with the canonical registry.
 
 ## Tests

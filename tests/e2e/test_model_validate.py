@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner, Result
 
-from pdikit.cli import cli
+from pbikit.cli import cli
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 VALIDATION_DIR = FIXTURES / "snippets" / "tmdl" / "validation"
@@ -116,7 +116,7 @@ def test_hard_errors_exit_one_with_validation_failed_and_full_diagnostics(
     assert set(error) == ERROR_KEYS
     assert error["code"] == "validation.failed"
     assert error["message"] == "Validation failed with 2 errors."
-    assert error["hint"] == "Fix the errors and run 'pdikit model validate' again."
+    assert error["hint"] == "Fix the errors and run 'pbikit model validate' again."
     assert error["location"] is None
     assert error["details"] is None
     diagnostics = error["diagnostics"]

@@ -9,16 +9,16 @@ from typing import Any
 
 import yaml
 
-from pdikit.skills import parse_frontmatter
+from pbikit.skills import parse_frontmatter
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
 DOCS = REPO_ROOT / "docs"
 SKILL_NAMES = (
-    "pdikit",
-    "pdikit-measure-authoring",
-    "pdikit-model-editing",
-    "pdikit-model-validation",
+    "pbikit",
+    "pbikit-measure-authoring",
+    "pbikit-model-editing",
+    "pbikit-model-validation",
 )
 SHA_PINNED_ACTION = re.compile(r"[^@]+@[0-9a-f]{40}")
 
@@ -83,7 +83,7 @@ def test_release_workflow_is_gated_and_smokes_built_wheel_on_both_os() -> None:
     release = _job(workflow, "release")
     smoke = _job(workflow, "smoke")
 
-    assert release["if"] == "vars.PDIKIT_RELEASES_ENABLED == 'true'"
+    assert release["if"] == "vars.PBIKIT_RELEASES_ENABLED == 'true'"
     assert smoke["needs"] == "release"
     assert smoke["if"] == "needs.release.outputs.released == 'true'"
     assert set(smoke["strategy"]["matrix"]["os"]) == {"ubuntu-latest", "windows-latest"}
@@ -102,7 +102,7 @@ def _load_pyproject() -> dict[str, Any]:
 
 def _release_enabled(repository_variable: str | None) -> bool:
     gate = _job(_load_workflow("release.yml"), "release")["if"]
-    assert gate == "vars.PDIKIT_RELEASES_ENABLED == 'true'"
+    assert gate == "vars.PBIKIT_RELEASES_ENABLED == 'true'"
     return repository_variable == "true"
 
 
@@ -115,7 +115,7 @@ def test_release_workflow_is_noop_when_release_variable_is_unset() -> None:
     assert not _release_enabled(None)
     assert not _release_enabled("")
     assert _release_enabled("true")
-    assert release["if"] == "vars.PDIKIT_RELEASES_ENABLED == 'true'"
+    assert release["if"] == "vars.PBIKIT_RELEASES_ENABLED == 'true'"
     assert smoke["needs"] == "release"
     assert smoke["if"] == "needs.release.outputs.released == 'true'"
     assert publish["needs"] == ["release", "smoke"]
@@ -190,7 +190,7 @@ def test_psr_configuration_and_skill_version_stamps_match_locked_contract() -> N
     assert version == "0.1.0"
     assert project["requires-python"] == ">=3.14"
     assert project["license"] == "MIT"
-    assert project["scripts"] == {"pdikit": "pdikit.cli:main"}
+    assert project["scripts"] == {"pbikit": "pbikit.cli:main"}
     assert "Development Status :: 5 - Production/Stable" in project["classifiers"]
     assert project["dependencies"] == [
         "click>=8.5,<9",
@@ -206,7 +206,7 @@ def test_psr_configuration_and_skill_version_stamps_match_locked_contract() -> N
     assert semantic_release["allow_zero_version"] is False
     assert semantic_release["version_toml"] == ["pyproject.toml:project.version"]
     expected_version_variables = [
-        f"src/pdikit/skills/{name}/SKILL.md:metadata.pdikit.{field}:nf"
+        f"src/pbikit/skills/{name}/SKILL.md:metadata.pbikit.{field}:nf"
         for name in SKILL_NAMES
         for field in ("skill-version", "min-cli-version")
     ]
@@ -221,15 +221,15 @@ def test_psr_configuration_and_skill_version_stamps_match_locked_contract() -> N
     assert semantic_release["remote"]["type"] == "github"
 
     for name in SKILL_NAMES:
-        skill_text = (REPO_ROOT / "src" / "pdikit" / "skills" / name / "SKILL.md").read_text(
+        skill_text = (REPO_ROOT / "src" / "pbikit" / "skills" / name / "SKILL.md").read_text(
             encoding="utf-8"
         )
         parsed = parse_frontmatter(skill_text)
         assert parsed.issues == ()
         assert parsed.model is not None
         assert parsed.model.metadata == {
-            "pdikit.skill-version": version,
-            "pdikit.min-cli-version": version,
+            "pbikit.skill-version": version,
+            "pbikit.min-cli-version": version,
         }
 
 
@@ -253,9 +253,9 @@ def test_required_docs_and_adrs_are_complete_against_the_spec() -> None:
 
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     for fragment in (
-        "uv tool install pdikit",
-        "pdikit model inspect",
-        "pdikit skills install --all",
+        "uv tool install pbikit",
+        "pbikit model inspect",
+        "pbikit skills install --all",
         "Scope and non-goals",
         "Agent skills",
         "schema_version: 1",
@@ -267,7 +267,7 @@ def test_required_docs_and_adrs_are_complete_against_the_spec() -> None:
         "uv sync --locked --group dev",
         "Conventional Commits",
         "squash-only",
-        "PDIKIT_RELEASES_ENABLED",
+        "PBIKIT_RELEASES_ENABLED",
         "Trusted Publishing",
         "prek",
     ):
@@ -327,5 +327,5 @@ def test_release_gate_checklist_has_no_open_items() -> None:
 
     assert checklist
     assert all(line.startswith("- [x]") for line in checklist)
-    assert "PDIKIT_RELEASES_ENABLED" in gate
+    assert "PBIKIT_RELEASES_ENABLED" in gate
     assert "1.0.0" in gate

@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from pdikit.cli.render import envelope_failure, envelope_success
-from pdikit.contract import (
+from pbikit.cli.render import envelope_failure, envelope_success
+from pbikit.contract import (
     Diagnostic,
     Envelope,
     Error,
@@ -110,7 +110,7 @@ def test_validation_failure_envelope_matches_golden() -> None:
     error = Error(
         code="validation.failed",
         message="Validation failed with 1 error.",
-        hint="Fix the errors and run 'pdikit model validate' again.",
+        hint="Fix the errors and run 'pbikit model validate' again.",
         diagnostics=[ERROR_DIAGNOSTIC],
     )
     envelope = envelope_failure("model validate", error, warnings=[WARNING])
@@ -122,7 +122,7 @@ def test_direct_error_keeps_six_complete_keys_with_null_diagnostics() -> None:
     error = Error(
         code="cli.usage.unknown-command",
         message="No such command 'nope'.",
-        hint="Run 'pdikit --help' to see available commands.",
+        hint="Run 'pbikit --help' to see available commands.",
     )
     envelope = envelope_failure(None, error)
 

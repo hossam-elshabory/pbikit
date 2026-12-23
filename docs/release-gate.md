@@ -1,6 +1,6 @@
 # 1.0.0 release gate checklist
 
-Status: repository work complete. `PDIKIT_RELEASES_ENABLED` remains **unset** and
+Status: repository work complete. `PBIKIT_RELEASES_ENABLED` remains **unset** and
 is the only remaining gate before 1.0.0 publication.
 
 Verified on 2026-12-23 against the v1 build contract and locked specification.
@@ -16,7 +16,7 @@ Verified on 2026-12-23 against the v1 build contract and locked specification.
       skills match the locked contract.
 - [x] Golden envelope fixtures, code-registry checks, skill/command/field sync
       checks, and documented-example execution pass.
-- [x] `pdikit skills validate` passes for all four bundled skills and skill metadata
+- [x] `pbikit skills validate` passes for all four bundled skills and skill metadata
       versions match the package version.
 - [x] Scripted agent evaluation scenarios (add measure, fix broken reference, add
       relationship) were executed once and recorded in
@@ -31,7 +31,7 @@ Verified on 2026-12-23 against the v1 build contract and locked specification.
       Ubuntu/Windows × Python 3.14/3.15 and enforced by contract tests; the same
       job runs `pytest -q` on pull requests.
 - [x] Built wheel and sdist were produced locally with `uv build`, and the wheel
-      passed clean-venv smoke on Linux: `pdikit --version`, `pdikit skills validate`,
+      passed clean-venv smoke on Linux: `pbikit --version`, `pbikit skills validate`,
       and one `model inspect --json` command.
 - [x] The CI `package` job enforces the same built-wheel clean-install smoke on
       Ubuntu and Windows before merge.
@@ -43,8 +43,8 @@ Verified on 2026-12-23 against the v1 build contract and locked specification.
       `v{version}`, `allow_zero_version = false`, project version update, both
       version fields in all four skill files, lockfile/build command, update-mode
       changelog, and GitHub Actions committer identity.
-- [x] Release workflow validates with `PDIKIT_RELEASES_ENABLED` unset: the
-      `release` job is gated by `vars.PDIKIT_RELEASES_ENABLED == 'true'`, and
+- [x] Release workflow validates with `PBIKIT_RELEASES_ENABLED` unset: the
+      `release` job is gated by `vars.PBIKIT_RELEASES_ENABLED == 'true'`, and
       `smoke`/`publish` depend on a release being produced, so every push to `main`
       is a no-op while the variable is unset. Contract tests assert the gating and
       OIDC Trusted Publishing wiring.
@@ -58,7 +58,7 @@ Verified on 2026-12-23 against the v1 build contract and locked specification.
 ## Remaining gate
 
 No repository checklist items remain open. The repository variable
-`PDIKIT_RELEASES_ENABLED` stays unset until the pull-request CI four-cell matrix
+`PBIKIT_RELEASES_ENABLED` stays unset until the pull-request CI four-cell matrix
 and the Ubuntu/Windows built-wheel smoke job are green; after they pass, a
 maintainer sets the variable to `true` to allow python-semantic-release to publish
 the first release, `1.0.0`.

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from pdikit.cli.render import format_human_diagnostic, format_human_error
-from pdikit.contract import Diagnostic, Error, Location, Position
+from pbikit.cli.render import format_human_diagnostic, format_human_error
+from pbikit.contract import Diagnostic, Error, Location, Position
 
 LOCATION = Location(
     file="tables/Sales.tmdl",
@@ -44,7 +44,7 @@ def test_human_error_includes_hint_location_and_nested_diagnostics() -> None:
     error = Error(
         code="validation.failed",
         message="Validation failed with 1 error.",
-        hint="Fix the errors and run 'pdikit model validate' again.",
+        hint="Fix the errors and run 'pbikit model validate' again.",
         diagnostics=[
             Diagnostic(
                 id="tmdl.syntax.unclosed-quote",
@@ -58,7 +58,7 @@ def test_human_error_includes_hint_location_and_nested_diagnostics() -> None:
 
     assert format_human_error(error) == (
         "error[validation.failed]: Validation failed with 1 error.\n"
-        "hint: Fix the errors and run 'pdikit model validate' again.\n"
+        "hint: Fix the errors and run 'pbikit model validate' again.\n"
         "error[tmdl.syntax.unclosed-quote]: Quoted name is not closed.\n"
         "hint: Close the quote.\n"
         "at tables/Sales.tmdl:12:3"

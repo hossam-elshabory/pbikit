@@ -8,11 +8,11 @@ import click
 import pytest
 from click.testing import CliRunner, Result
 
-from pdikit.cli import cli
-from pdikit.cli.base import PdikitCommand, PdikitGroup
-from pdikit.contract import Location, Position
-from pdikit.errors import PdikitError
-from pdikit.logging import configure_logging
+from pbikit.cli import cli
+from pbikit.cli.base import PbikitCommand, PbikitGroup
+from pbikit.contract import Location, Position
+from pbikit.errors import PbikitError
+from pbikit.logging import configure_logging
 
 ENVELOPE_KEYS = {"schema_version", "command", "ok", "data", "warnings", "error"}
 
@@ -65,7 +65,7 @@ def test_usage_errors_with_json_anywhere_emit_envelope_and_exit_2(
 
 
 def test_invalid_log_level_env_emits_config_error_envelope() -> None:
-    result = _json_result(("--json",), env={"PDIKIT_LOG_LEVEL": "not-a-level"})
+    result = _json_result(("--json",), env={"PBIKIT_LOG_LEVEL": "not-a-level"})
 
     assert result.exit_code == 2
     assert result.stderr == ""
@@ -76,7 +76,7 @@ def test_invalid_log_level_env_emits_config_error_envelope() -> None:
 
 def test_invalid_log_json_env_is_config_error() -> None:
     result = _json_result(
-        ("--log-json", "--log-level", "warning", "--json"), env={"PDIKIT_LOG_JSON": "maybe"}
+        ("--log-json", "--log-level", "warning", "--json"), env={"PBIKIT_LOG_JSON": "maybe"}
     )
 
     # --log-json explicitly on the CLI overrides the invalid environment fallback.
@@ -84,7 +84,7 @@ def test_invalid_log_json_env_is_config_error() -> None:
     payload = json.loads(result.stdout)
     assert payload["error"]["code"] == "cli.usage.no-command"
 
-    env_result = _json_result(("--json",), env={"PDIKIT_LOG_JSON": "maybe"})
+    env_result = _json_result(("--json",), env={"PBIKIT_LOG_JSON": "maybe"})
     assert env_result.exit_code == 2
     env_payload = json.loads(env_result.stdout)
     assert env_payload["error"]["code"] == "config.invalid-value"
@@ -98,7 +98,7 @@ def test_human_usage_error_prints_code_hint_and_no_stdout() -> None:
     assert result.stdout == ""
     assert result.stderr.startswith("error[cli.usage.unknown-command]: ")
     assert "No such command 'nope'." in result.stderr
-    assert "hint: Run 'pdikit --help' to see available commands." in result.stderr
+    assert "hint: Run 'pbikit --help' to see available commands." in result.stderr
 
 
 def test_human_invalid_option_value_keeps_click_parameter_message() -> None:
@@ -111,7 +111,7 @@ def test_human_invalid_option_value_keeps_click_parameter_message() -> None:
 
 
 def _test_group() -> click.Group:
-    @click.group(name="testroot", cls=PdikitGroup, invoke_without_command=True)
+    @click.group(name="testroot", cls=PbikitGroup, invoke_without_command=True)
     @click.option("--log-level", default="warning")
     @click.option("--log-json", is_flag=True, default=False)
     @click.pass_context
@@ -119,20 +119,20 @@ def _test_group() -> click.Group:
         configure_logging(log_level, json_output=log_json)
         if ctx.invoked_subcommand is None:
             code = "cli.usage.no-command"
-            raise PdikitError(code, "No command was provided.")
+            raise PbikitError(code, "No command was provided.")
 
-    @root.command(name="crash", cls=PdikitCommand)
+    @root.command(name="crash", cls=PbikitCommand)
     @click.option("--json", "json_output", is_flag=True, hidden=True)
     def crash(**params: object) -> None:
         del params
         message = "runtime detail that must not leak"
         raise RuntimeError(message)
 
-    @root.command(name="fail", cls=PdikitCommand)
+    @root.command(name="fail", cls=PbikitCommand)
     @click.option("--json", "json_output", is_flag=True, hidden=True)
     def fail(**params: object) -> None:
         del params
-        raise PdikitError(
+        raise PbikitError(
             code="model.missing-definition",
             message="Model definition is missing.",
             hint="Pass --model PATH.",
@@ -186,7 +186,7 @@ def test_internal_exception_human_mode_prints_error_code_no_traceback() -> None:
     assert "Traceback" not in result.stderr
 
 
-def test_pdikit_error_human_format_has_hint_and_location() -> None:
+def test_pbikit_error_human_format_has_hint_and_location() -> None:
     result = CliRunner().invoke(_test_group(), ("fail",))
 
     assert result.exit_code == 1
@@ -198,7 +198,7 @@ def test_pdikit_error_human_format_has_hint_and_location() -> None:
     )
 
 
-def test_pdikit_error_json_format_keeps_complete_error_shape() -> None:
+def test_pbikit_error_json_format_keeps_complete_error_shape() -> None:
     result = CliRunner().invoke(_test_group(), ("fail", "--json"))
 
     assert result.exit_code == 1

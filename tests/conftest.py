@@ -11,26 +11,26 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 LOCKED_DESCRIPTIONS = {
-    "pdikit": (
-        "Author a local Power BI TMDL semantic model with the pdikit CLI: locate and inspect "
+    "pbikit": (
+        "Author a local Power BI TMDL semantic model with the pbikit CLI: locate and inspect "
         "the model, plan edits, apply, and validate. Routes to the measure-authoring, "
         "model-editing, and model-validation skills and states the shared dry-run, JSON, and "
         "exit-code contract."
     ),
-    "pdikit-measure-authoring": (
-        "Add, update, or delete DAX measures in a pdikit semantic model: author expressions, "
+    "pbikit-measure-authoring": (
+        "Add, update, or delete DAX measures in a pbikit semantic model: author expressions, "
         "format strings, descriptions, and display folders, then validate measure references."
     ),
-    "pdikit-model-editing": (
-        "Add, update, or delete tables, columns, and relationships in a pdikit semantic model, "
+    "pbikit-model-editing": (
+        "Add, update, or delete tables, columns, and relationships in a pbikit semantic model, "
         "including data types, sort-by columns, cardinality, and model.tmdl ref synchronization."
     ),
-    "pdikit-model-validation": (
-        "Validate a pdikit semantic model, interpret TMDL and DAX diagnostics, fix hard errors "
+    "pbikit-model-validation": (
+        "Validate a pbikit semantic model, interpret TMDL and DAX diagnostics, fix hard errors "
         "and advisory warnings, and confirm a clean validation result."
     ),
 }
-COMPATIBILITY = "Requires the pdikit CLI on PATH; operates offline on local TMDL semantic models."
+COMPATIBILITY = "Requires the pbikit CLI on PATH; operates offline on local TMDL semantic models."
 
 
 def _write_skill(

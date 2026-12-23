@@ -8,11 +8,11 @@ from pathlib import Path
 
 from click.testing import CliRunner, Result
 
-from pdikit.adapters.dax import LocalDaxAnalyzer
-from pdikit.adapters.tmdl.discovery import discover_model
-from pdikit.adapters.tmdl.store import LocalModelStore
-from pdikit.application.validate import validate_model
-from pdikit.cli import cli
+from pbikit.adapters.dax import LocalDaxAnalyzer
+from pbikit.adapters.tmdl.discovery import discover_model
+from pbikit.adapters.tmdl.store import LocalModelStore
+from pbikit.application.validate import validate_model
+from pbikit.cli import cli
 
 
 def _invoke(*args: str) -> Result:

@@ -9,10 +9,10 @@ from typing import TYPE_CHECKING
 import pytest
 from click.testing import CliRunner
 
-from pdikit.adapters.tmdl.discovery import discover_model
-from pdikit.adapters.tmdl.store import LocalModelStore
-from pdikit.cli import cli
-from pdikit.domain.values import Severity
+from pbikit.adapters.tmdl.discovery import discover_model
+from pbikit.adapters.tmdl.store import LocalModelStore
+from pbikit.cli import cli
+from pbikit.domain.values import Severity
 
 if TYPE_CHECKING:
     from collections.abc import Callable

@@ -7,7 +7,7 @@
   "error": {
     "code": "cli.usage.unknown-command",
     "message": "No such command 'nope'.",
-    "hint": "Run 'pdikit --help' to see available commands.",
+    "hint": "Run 'pbikit --help' to see available commands.",
     "details": null,
     "location": null,
     "diagnostics": null

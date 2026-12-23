@@ -1,4 +1,4 @@
-/// Sales semantic model used by pdikit tests.
+/// Sales semantic model used by pbikit tests.
 model Sales
 
 	culture: en-US

@@ -7,14 +7,14 @@ from pathlib import Path
 
 import pytest
 
-import pdikit.domain.rules as rules_module
-from pdikit.adapters.tmdl.parser import read_tmdl
-from pdikit.adapters.tmdl.snapshot_builder import build_snapshot
-from pdikit.codes import CODE_REGISTRY, CodeCategory, get_code_spec
-from pdikit.domain.diagnostics import Diagnostic
-from pdikit.domain.rules import RULES, Rule, validate_snapshot
-from pdikit.domain.snapshot import Snapshot
-from pdikit.domain.values import DocumentId, Severity
+import pbikit.domain.rules as rules_module
+from pbikit.adapters.tmdl.parser import read_tmdl
+from pbikit.adapters.tmdl.snapshot_builder import build_snapshot
+from pbikit.codes import CODE_REGISTRY, CodeCategory, get_code_spec
+from pbikit.domain.diagnostics import Diagnostic
+from pbikit.domain.rules import RULES, Rule, validate_snapshot
+from pbikit.domain.snapshot import Snapshot
+from pbikit.domain.values import DocumentId, Severity
 
 SNIPPET_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "snippets" / "tmdl"
 VALIDATION_DIR = SNIPPET_DIR / "validation"

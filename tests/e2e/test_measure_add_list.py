@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from click.testing import CliRunner, Result
 
-from pdikit.cli import cli
+from pbikit.cli import cli
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -177,7 +177,7 @@ def test_measure_add_dry_run_and_noop_touch_no_files_or_temp_files(tmp_path: Pat
     assert payload["data"]["plan"]["changes"]
     assert _snapshot(model) == before
     assert not list(model.rglob("*.tmp"))
-    assert not list(model.rglob(".*pdikit*"))
+    assert not list(model.rglob(".*pbikit*"))
 
     applied = _invoke(
         "add",

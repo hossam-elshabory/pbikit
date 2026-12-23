@@ -1,4 +1,4 @@
-"""End-to-end behavior for ``pdikit skills install``."""
+"""End-to-end behavior for ``pbikit skills install``."""
 
 from __future__ import annotations
 
@@ -9,15 +9,15 @@ from typing import TYPE_CHECKING
 
 from click.testing import CliRunner
 
-from pdikit.cli import cli
-from pdikit.skills import BUNDLED_SKILL_NAMES
+from pbikit.cli import cli
+from pbikit.skills import BUNDLED_SKILL_NAMES
 
 if TYPE_CHECKING:
     import pytest
 
 
 def _bundled_files(skill: str) -> dict[str, bytes]:
-    with as_file(files("pdikit.skills").joinpath(skill)) as root:
+    with as_file(files("pbikit.skills").joinpath(skill)) as root:
         skill_root = Path(root)
         return {
             path.relative_to(skill_root).as_posix(): path.read_bytes()
@@ -42,7 +42,7 @@ def test_skills_install_single_skill_copies_complete_directory_to_default_target
 ) -> None:
     monkeypatch.chdir(tmp_path)
 
-    result = CliRunner().invoke(cli, ("skills", "install", "pdikit", "--json"))
+    result = CliRunner().invoke(cli, ("skills", "install", "pbikit", "--json"))
 
     assert result.exit_code == 0, result.output
     payload = json.loads(result.stdout)
@@ -50,15 +50,15 @@ def test_skills_install_single_skill_copies_complete_directory_to_default_target
     assert payload["command"] == "skills install"
     data = payload["data"]
     assert data["applied"] is True
-    installed = tmp_path / ".agents" / "skills" / "pdikit"
-    assert _tree(installed) == _bundled_files("pdikit")
-    assert len(data["changed_files"]) == len(_bundled_files("pdikit"))
+    installed = tmp_path / ".agents" / "skills" / "pbikit"
+    assert _tree(installed) == _bundled_files("pbikit")
+    assert len(data["changed_files"]) == len(_bundled_files("pbikit"))
     assert data["plan"]["changes"][0]["target"] == {
         "kind": "skill",
-        "name": "pdikit",
+        "name": "pbikit",
         "table": None,
     }
-    assert not (tmp_path / ".agents" / "skills" / "pdikit-model-editing").exists()
+    assert not (tmp_path / ".agents" / "skills" / "pbikit-model-editing").exists()
 
 
 def test_skills_install_multiple_skills_into_custom_target(
@@ -73,8 +73,8 @@ def test_skills_install_multiple_skills_into_custom_target(
         (
             "skills",
             "install",
-            "pdikit-model-editing",
-            "pdikit",
+            "pbikit-model-editing",
+            "pbikit",
             "--target",
             str(target),
             "--json",
@@ -82,9 +82,9 @@ def test_skills_install_multiple_skills_into_custom_target(
     )
 
     assert result.exit_code == 0, result.output
-    assert _tree(target / "pdikit") == _bundled_files("pdikit")
-    assert _tree(target / "pdikit-model-editing") == _bundled_files("pdikit-model-editing")
-    assert not (target / "pdikit-measure-authoring").exists()
+    assert _tree(target / "pbikit") == _bundled_files("pbikit")
+    assert _tree(target / "pbikit-model-editing") == _bundled_files("pbikit-model-editing")
+    assert not (target / "pbikit-measure-authoring").exists()
 
 
 def test_skills_install_all_skills(
@@ -108,12 +108,12 @@ def test_skills_install_conflicting_content_fails_without_force(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     target = tmp_path / ".agents" / "skills"
-    existing = target / "pdikit"
+    existing = target / "pbikit"
     existing.mkdir(parents=True)
     (existing / "SKILL.md").write_text("locally edited\n", encoding="utf-8")
     before = _tree(target)
 
-    result = CliRunner().invoke(cli, ("skills", "install", "pdikit", "--json"))
+    result = CliRunner().invoke(cli, ("skills", "install", "pbikit", "--json"))
 
     assert result.exit_code == 1
     payload = json.loads(result.stdout)
@@ -127,7 +127,7 @@ def test_skills_install_force_replaces_conflicting_content(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     target = tmp_path / ".agents" / "skills"
-    existing = target / "pdikit"
+    existing = target / "pbikit"
     existing.mkdir(parents=True)
     (existing / "SKILL.md").write_text("locally edited\n", encoding="utf-8")
     stale = existing / "references" / "stale.md"
@@ -137,11 +137,11 @@ def test_skills_install_force_replaces_conflicting_content(
     unrelated.mkdir()
     (unrelated / "SKILL.md").write_text("keep\n", encoding="utf-8")
 
-    result = CliRunner().invoke(cli, ("skills", "install", "pdikit", "--force", "--json"))
+    result = CliRunner().invoke(cli, ("skills", "install", "pbikit", "--force", "--json"))
 
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout)["data"]["applied"] is True
-    assert _tree(existing) == _bundled_files("pdikit")
+    assert _tree(existing) == _bundled_files("pbikit")
     assert (unrelated / "SKILL.md").read_text(encoding="utf-8") == "keep\n"
 
 
@@ -151,13 +151,13 @@ def test_skills_install_identical_content_is_idempotent_noop(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     runner = CliRunner()
-    first = runner.invoke(cli, ("skills", "install", "pdikit", "--json"))
+    first = runner.invoke(cli, ("skills", "install", "pbikit", "--json"))
     assert first.exit_code == 0, first.output
     target = tmp_path / ".agents" / "skills"
     before = _tree(target)
     mtimes = {path: path.stat().st_mtime_ns for path in target.rglob("*") if path.is_file()}
 
-    second = runner.invoke(cli, ("skills", "install", "pdikit", "--json"))
+    second = runner.invoke(cli, ("skills", "install", "pbikit", "--json"))
 
     assert second.exit_code == 0, second.output
     payload = json.loads(second.stdout)
@@ -236,7 +236,7 @@ def test_skills_install_rejects_names_combined_with_all(
 ) -> None:
     monkeypatch.chdir(tmp_path)
 
-    result = CliRunner().invoke(cli, ("skills", "install", "pdikit", "--all", "--json"))
+    result = CliRunner().invoke(cli, ("skills", "install", "pbikit", "--all", "--json"))
 
     assert result.exit_code == 2
     assert json.loads(result.stdout)["error"]["code"] == "cli.usage.conflicting-options"
@@ -249,20 +249,20 @@ def test_skills_install_conflict_leaves_other_selected_skills_unwritten(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     target = tmp_path / ".agents" / "skills"
-    existing = target / "pdikit"
+    existing = target / "pbikit"
     existing.mkdir(parents=True)
     (existing / "SKILL.md").write_text("locally edited\n", encoding="utf-8")
     before = _tree(target)
 
     result = CliRunner().invoke(
         cli,
-        ("skills", "install", "pdikit-model-validation", "pdikit", "--json"),
+        ("skills", "install", "pbikit-model-validation", "pbikit", "--json"),
     )
 
     assert result.exit_code == 1
     assert json.loads(result.stdout)["error"]["code"] == "skills.install-conflict"
     assert _tree(target) == before
-    assert not (target / "pdikit-model-validation").exists()
+    assert not (target / "pbikit-model-validation").exists()
 
 
 def test_skills_install_force_replaces_non_directory_skill_path(
@@ -272,12 +272,12 @@ def test_skills_install_force_replaces_non_directory_skill_path(
     monkeypatch.chdir(tmp_path)
     target = tmp_path / ".agents" / "skills"
     target.mkdir(parents=True)
-    (target / "pdikit").write_text("not a directory\n", encoding="utf-8")
+    (target / "pbikit").write_text("not a directory\n", encoding="utf-8")
 
-    result = CliRunner().invoke(cli, ("skills", "install", "pdikit", "--force", "--json"))
+    result = CliRunner().invoke(cli, ("skills", "install", "pbikit", "--force", "--json"))
 
     assert result.exit_code == 0, result.output
-    assert _tree(target / "pdikit") == _bundled_files("pdikit")
+    assert _tree(target / "pbikit") == _bundled_files("pbikit")
 
 
 def test_skills_install_human_prints_plan_and_applied_files(
@@ -286,14 +286,14 @@ def test_skills_install_human_prints_plan_and_applied_files(
 ) -> None:
     monkeypatch.chdir(tmp_path)
 
-    result = CliRunner().invoke(cli, ("skills", "install", "pdikit"))
+    result = CliRunner().invoke(cli, ("skills", "install", "pbikit"))
 
     assert result.exit_code == 0, result.output
     assert result.stderr == ""
-    assert "Plan: install skill 'pdikit'" in result.stdout
-    assert "pdikit/SKILL.md: Install SKILL.md" in result.stdout
-    assert "Applied: pdikit/SKILL.md, pdikit/references/contract.md" in result.stdout
-    assert _tree(tmp_path / ".agents" / "skills" / "pdikit") == _bundled_files("pdikit")
+    assert "Plan: install skill 'pbikit'" in result.stdout
+    assert "pbikit/SKILL.md: Install SKILL.md" in result.stdout
+    assert "Applied: pbikit/SKILL.md, pbikit/references/contract.md" in result.stdout
+    assert _tree(tmp_path / ".agents" / "skills" / "pbikit") == _bundled_files("pbikit")
 
 
 def test_skills_install_conflict_human_prints_error_on_stderr(
@@ -301,11 +301,11 @@ def test_skills_install_conflict_human_prints_error_on_stderr(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    existing = tmp_path / ".agents" / "skills" / "pdikit"
+    existing = tmp_path / ".agents" / "skills" / "pbikit"
     existing.mkdir(parents=True)
     (existing / "SKILL.md").write_text("locally edited\n", encoding="utf-8")
 
-    result = CliRunner().invoke(cli, ("skills", "install", "pdikit"))
+    result = CliRunner().invoke(cli, ("skills", "install", "pbikit"))
 
     assert result.exit_code == 1
     assert result.stdout == ""

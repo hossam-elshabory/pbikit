@@ -1,6 +1,6 @@
-# pdikit
+# pbikit
 
-Language for the pdikit v1 effort: safe, local authoring of Power BI TMDL semantic models.
+Language for the pbikit v1 effort: safe, local authoring of Power BI TMDL semantic models.
 
 ## Language
 
@@ -89,7 +89,7 @@ touches disk and returned as-is by `--dry-run`.
 _Avoid_: diff, patch
 
 **ModelStore**:
-The port through which pdikit loads a **semantic model** and commits a **change plan**
+The port through which pbikit loads a **semantic model** and commits a **change plan**
 atomically.
 _Avoid_: backend, repository
 
@@ -99,12 +99,12 @@ The port that analyses **expression** text against a model's reference index and
 _Avoid_: DAX parser, linter
 
 **Bundled skill**:
-A model-invoked Agent Skill shipped inside the pdikit package under `src/pdikit/skills/`,
-installed by `pdikit skills install` and validated by `pdikit skills validate`.
+A model-invoked Agent Skill shipped inside the pbikit package under `src/pbikit/skills/`,
+installed by `pbikit skills install` and validated by `pbikit skills validate`.
 _Avoid_: built-in prompt, plugin
 
 **Router skill**:
-The `pdikit` bundled skill that states the shared locate → inspect → plan → apply → validate
+The `pbikit` bundled skill that states the shared locate → inspect → plan → apply → validate
 contract and routes the agent to the measure-authoring, model-editing, or model-validation
 skill.
 _Avoid_: dispatcher, index skill

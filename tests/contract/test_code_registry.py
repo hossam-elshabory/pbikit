@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pdikit.codes import (
+from pbikit.codes import (
     CODE_REGISTRY,
     CodeCategory,
     exit_code_for,

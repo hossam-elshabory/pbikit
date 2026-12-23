@@ -3,7 +3,7 @@ requires = ["uv_build>=0.14,<0.15"]
 build-backend = "uv_build"
 
 [project]
-name = "pdikit"
+name = "pbikit"
 version = "0.1.0"
 description = "Local CLI for authoring Power BI TMDL semantic models"
 readme = "README.md"
@@ -33,14 +33,14 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/mudassir09/pdikit"
-Repository = "https://github.com/mudassir09/pdikit"
-Issues = "https://github.com/mudassir09/pdikit/issues"
-Changelog = "https://github.com/mudassir09/pdikit/blob/main/CHANGELOG.md"
-"Security Policy" = "https://github.com/mudassir09/pdikit/security/policy"
+Homepage = "https://github.com/mudassir09/pbikit"
+Repository = "https://github.com/mudassir09/pbikit"
+Issues = "https://github.com/mudassir09/pbikit/issues"
+Changelog = "https://github.com/mudassir09/pbikit/blob/main/CHANGELOG.md"
+"Security Policy" = "https://github.com/mudassir09/pbikit/security/policy"
 
 [project.scripts]
-pdikit = "pdikit.cli:main"
+pbikit = "pbikit.cli:main"
 
 [dependency-groups]
 dev = [
@@ -92,14 +92,14 @@ tag_format = "v{version}"
 allow_zero_version = false
 version_toml = ["pyproject.toml:project.version"]
 version_variables = [
-    "src/pdikit/skills/pdikit/SKILL.md:metadata.pdikit.skill-version:nf",
-    "src/pdikit/skills/pdikit/SKILL.md:metadata.pdikit.min-cli-version:nf",
-    "src/pdikit/skills/pdikit-measure-authoring/SKILL.md:metadata.pdikit.skill-version:nf",
-    "src/pdikit/skills/pdikit-measure-authoring/SKILL.md:metadata.pdikit.min-cli-version:nf",
-    "src/pdikit/skills/pdikit-model-editing/SKILL.md:metadata.pdikit.skill-version:nf",
-    "src/pdikit/skills/pdikit-model-editing/SKILL.md:metadata.pdikit.min-cli-version:nf",
-    "src/pdikit/skills/pdikit-model-validation/SKILL.md:metadata.pdikit.skill-version:nf",
-    "src/pdikit/skills/pdikit-model-validation/SKILL.md:metadata.pdikit.min-cli-version:nf",
+    "src/pbikit/skills/pbikit/SKILL.md:metadata.pbikit.skill-version:nf",
+    "src/pbikit/skills/pbikit/SKILL.md:metadata.pbikit.min-cli-version:nf",
+    "src/pbikit/skills/pbikit-measure-authoring/SKILL.md:metadata.pbikit.skill-version:nf",
+    "src/pbikit/skills/pbikit-measure-authoring/SKILL.md:metadata.pbikit.min-cli-version:nf",
+    "src/pbikit/skills/pbikit-model-editing/SKILL.md:metadata.pbikit.skill-version:nf",
+    "src/pbikit/skills/pbikit-model-editing/SKILL.md:metadata.pbikit.min-cli-version:nf",
+    "src/pbikit/skills/pbikit-model-validation/SKILL.md:metadata.pbikit.skill-version:nf",
+    "src/pbikit/skills/pbikit-model-validation/SKILL.md:metadata.pbikit.min-cli-version:nf",
 ]
 build_command = 'uv lock --upgrade-package "$PACKAGE_NAME" && git add uv.lock && uv build'
 

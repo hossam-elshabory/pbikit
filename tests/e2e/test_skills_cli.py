@@ -8,11 +8,11 @@ from typing import TYPE_CHECKING
 
 from click.testing import CliRunner
 
-import pdikit
-import pdikit.cli.skills as skills_cli_module
-from pdikit.cli import cli
-from pdikit.cli.skills import build_skills_validate_payload
-from pdikit.skills import SkillIssue, SkillValidationError, SkillValidationReport
+import pbikit
+import pbikit.cli.skills as skills_cli_module
+from pbikit.cli import cli
+from pbikit.cli.skills import build_skills_validate_payload
+from pbikit.skills import SkillIssue, SkillValidationError, SkillValidationReport
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
     import pytest
 
-VERSION = pdikit.__version__
+VERSION = pbikit.__version__
 
 
 def _frontmatter(name: str, *, description: str = "Valid skill description.") -> str:
@@ -70,11 +70,11 @@ def test_skills_list_human_renders_deterministic_rich_table(
 def test_skills_list_surfaces_bundled_listing_failure_as_validation_failed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    clean_report = SkillValidationReport(validated=("pdikit",))
+    clean_report = SkillValidationReport(validated=("pbikit",))
     failure = SkillValidationReport(
         issues=(
             SkillIssue(
-                skill="pdikit",
+                skill="pbikit",
                 path="SKILL.md",
                 message="SKILL.md could not be parsed.",
                 hint="Fix the bundled skill frontmatter.",
@@ -93,7 +93,7 @@ def test_skills_list_surfaces_bundled_listing_failure_as_validation_failed(
     assert result.exit_code == 1
     payload = json.loads(result.stdout)
     assert payload["error"]["code"] == "skills.validation-failed"
-    assert payload["error"]["diagnostics"][0]["details"]["skill"] == "pdikit"
+    assert payload["error"]["diagnostics"][0]["details"]["skill"] == "pbikit"
 
 
 def test_skills_validate_bundled_json_passes(locked_descriptions: dict[str, str]) -> None:
@@ -237,7 +237,7 @@ def test_skills_validate_invalid_external_path_json_fails_with_structured_diagno
     error = payload["error"]
     assert error["code"] == "skills.validation-failed"
     assert error["message"] == "Skill validation failed with 2 issues."
-    assert error["hint"] == "Fix the reported skill issues and run 'pdikit skills validate' again."
+    assert error["hint"] == "Fix the reported skill issues and run 'pbikit skills validate' again."
     assert error["details"]["issue_count"] == len(error["diagnostics"])
     assert len(error["diagnostics"]) >= 2
     for diagnostic in error["diagnostics"]:
@@ -262,7 +262,7 @@ def test_skills_validate_invalid_external_path_human_prints_diagnostics_to_stder
     assert result.exit_code == 1
     assert result.stdout == ""
     assert result.stderr.startswith("error[skills.validation-failed]: ")
-    assert "hint: Fix the reported skill issues and run 'pdikit skills validate' again." in (
+    assert "hint: Fix the reported skill issues and run 'pbikit skills validate' again." in (
         result.stderr
     )
     assert "error[skills.validation-failed]: invalid-skill: SKILL.md (name):" in result.stderr

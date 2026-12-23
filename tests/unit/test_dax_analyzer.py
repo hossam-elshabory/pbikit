@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from pdikit.adapters.dax import LocalDaxAnalyzer
-from pdikit.codes import CODE_REGISTRY, CodeCategory
-from pdikit.domain.dax import (
+from pbikit.adapters.dax import LocalDaxAnalyzer
+from pbikit.codes import CODE_REGISTRY, CodeCategory
+from pbikit.domain.dax import (
     DaxAnalysis,
     DaxModelIndex,
     DaxReferenceKind,
@@ -18,8 +18,8 @@ from pdikit.domain.dax import (
     DaxTableIndex,
     DaxTokenKind,
 )
-from pdikit.domain.values import DocumentId, ObjectName, Severity, SourceRef
-from pdikit.ports.dax_analyzer import DaxRequest
+from pbikit.domain.values import DocumentId, ObjectName, Severity, SourceRef
+from pbikit.ports.dax_analyzer import DaxRequest
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "dax"
 RULES_DIR = FIXTURES / "rules"

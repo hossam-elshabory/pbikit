@@ -15,12 +15,12 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
-import pdikit
-from pdikit.cli import cli
-from pdikit.cli.mutation_output import MUTATION_PAYLOAD_KEYS
-from pdikit.cli.validate import build_validate_payload
-from pdikit.codes import CODE_REGISTRY, is_registered_code
-from pdikit.contract import (
+import pbikit
+from pbikit.cli import cli
+from pbikit.cli.mutation_output import MUTATION_PAYLOAD_KEYS
+from pbikit.cli.validate import build_validate_payload
+from pbikit.codes import CODE_REGISTRY, is_registered_code
+from pbikit.contract import (
     Diagnostic,
     Envelope,
     Error,
@@ -31,27 +31,27 @@ from pdikit.contract import (
     PlanTarget,
     Position,
 )
-from pdikit.skills import MAX_FILE_CHARS, MAX_FILE_LINES, parse_frontmatter
+from pbikit.skills import MAX_FILE_CHARS, MAX_FILE_LINES, parse_frontmatter
 
 if TYPE_CHECKING:
     from importlib.resources.abc import Traversable
 
 EXPECTED_REFERENCES = {
-    "pdikit": "references/contract.md",
-    "pdikit-measure-authoring": "references/measure-pitfalls.md",
-    "pdikit-model-editing": "references/tmdl-notes.md",
-    "pdikit-model-validation": "references/remediation.md",
+    "pbikit": "references/contract.md",
+    "pbikit-measure-authoring": "references/measure-pitfalls.md",
+    "pbikit-model-editing": "references/tmdl-notes.md",
+    "pbikit-model-validation": "references/remediation.md",
 }
-COMPATIBILITY = "Requires the pdikit CLI on PATH; operates offline on local TMDL semantic models."
+COMPATIBILITY = "Requires the pbikit CLI on PATH; operates offline on local TMDL semantic models."
 ID_ALLOWED_FILES = {
-    "pdikit/references/contract.md",
-    "pdikit-model-validation/references/remediation.md",
+    "pbikit/references/contract.md",
+    "pbikit-model-validation/references/remediation.md",
 }
 FILE_EXTENSIONS = {".md", ".tmdl", ".py", ".json", ".yaml", ".yml", ".txt"}
 SALES_MODEL = (
     Path(__file__).resolve().parents[1] / "fixtures" / "models" / "sales" / "Sales.SemanticModel"
 )
-VERSION = pdikit.__version__
+VERSION = pbikit.__version__
 
 _ENVELOPE_MODELS = {
     "envelope": Envelope,
@@ -81,7 +81,7 @@ _INLINE_CODE_SPAN = re.compile(r"`([^`]+)`", re.DOTALL)
 
 
 def _skill_directories() -> tuple[Traversable, ...]:
-    root = files("pdikit.skills")
+    root = files("pbikit.skills")
     return tuple(
         sorted(
             (child for child in root.iterdir() if child.is_dir() and child.name != "__pycache__"),
@@ -133,7 +133,7 @@ def _extract_fenced_commands(text: str) -> list[list[str]]:
         if stripped.startswith(("```", "~~~")):
             in_fence = not in_fence
             continue
-        if in_fence and stripped.startswith("pdikit "):
+        if in_fence and stripped.startswith("pbikit "):
             commands.append(shlex.split(stripped))
     return commands
 
@@ -143,7 +143,7 @@ def _extract_inline_commands(text: str) -> list[list[str]]:
     without_fences = _strip_fenced_code(text)
     for match in _INLINE_CODE_SPAN.finditer(without_fences):
         normalized = " ".join(match.group(1).split())
-        if normalized != "pdikit" and not normalized.startswith("pdikit "):
+        if normalized != "pbikit" and not normalized.startswith("pbikit "):
             continue
         commands.append(shlex.split(normalized))
     return commands
@@ -180,8 +180,8 @@ def test_bundled_skill_frontmatter_matches_locked_contract(
         assert model.license == "MIT"
         assert model.compatibility == COMPATIBILITY
         assert model.metadata == {
-            "pdikit.skill-version": VERSION,
-            "pdikit.min-cli-version": VERSION,
+            "pbikit.skill-version": VERSION,
+            "pbikit.min-cli-version": VERSION,
         }
         assert model.allowed_tools is None
 
@@ -191,8 +191,8 @@ def test_bundled_skill_frontmatter_uses_only_spec_keys_and_quoted_versions() -> 
         text = _relative_files(directory)["SKILL.md"].read_text(encoding="utf-8")
         assert "allowed-tools:" not in text
         assert "disable-model-invocation" not in text
-        assert f'  pdikit.skill-version: "{VERSION}"' in text
-        assert f'  pdikit.min-cli-version: "{VERSION}"' in text
+        assert f'  pbikit.skill-version: "{VERSION}"' in text
+        assert f'  pbikit.min-cli-version: "{VERSION}"' in text
         raw_frontmatter = yaml.safe_load(text.split("---", maxsplit=2)[1])
         assert isinstance(raw_frontmatter, dict)
         assert set(raw_frontmatter) == {
@@ -260,7 +260,7 @@ def test_skill_docs_reference_only_known_codes_and_json_fields() -> None:
 
 
 def test_contract_reference_documents_mutation_and_validation_payload_fields() -> None:
-    text = _all_markdown_files()["pdikit/references/contract.md"]
+    text = _all_markdown_files()["pbikit/references/contract.md"]
 
     for field in (
         "data.plan",
@@ -283,14 +283,14 @@ def test_each_bundled_skill_documents_fenced_workflow_examples() -> None:
                 skill_commands.extend(
                     _extract_fenced_commands(resource.read_text(encoding="utf-8"))
                 )
-        assert skill_commands, f"{skill_dir.name} has no documented pdikit examples"
+        assert skill_commands, f"{skill_dir.name} has no documented pbikit examples"
 
 
-def _resolve_pdikit_command(argv: list[str]) -> None:
-    assert argv[0] == "pdikit"
+def _resolve_pbikit_command(argv: list[str]) -> None:
+    assert argv[0] == "pbikit"
     remaining = argv[1:]
     command: click.Command = cli
-    ctx = click.Context(cli, info_name="pdikit")
+    ctx = click.Context(cli, info_name="pbikit")
     while isinstance(command, click.Group):
         if not remaining:
             break
@@ -322,7 +322,7 @@ def test_documented_fenced_commands_resolve_against_live_click_tree() -> None:
 
     assert commands
     for argv in commands:
-        _resolve_pdikit_command(argv)
+        _resolve_pbikit_command(argv)
 
 
 def test_documented_inline_commands_resolve_against_live_click_tree() -> None:
@@ -333,9 +333,9 @@ def test_documented_inline_commands_resolve_against_live_click_tree() -> None:
     ]
 
     assert commands
-    assert ["pdikit", "model", "inspect", "--details", "--json"] in commands
+    assert ["pbikit", "model", "inspect", "--details", "--json"] in commands
     for argv in commands:
-        _resolve_pdikit_command(argv)
+        _resolve_pbikit_command(argv)
 
 
 def test_documented_workflow_examples_execute_against_the_real_cli(
@@ -372,7 +372,7 @@ def _command_problems(relative: str, text: str) -> list[str]:
     problems: list[str] = []
     for argv in (*_extract_fenced_commands(text), *_extract_inline_commands(text)):
         try:
-            _resolve_pdikit_command(argv)
+            _resolve_pbikit_command(argv)
         except AssertionError as exc:
             problems.append(f"{relative}: {exc}")
     for token in re.findall(r"`([^`\n]+)`", text):
@@ -380,7 +380,7 @@ def _command_problems(relative: str, text: str) -> list[str]:
         if not _is_bare_command_token(normalized):
             continue
         try:
-            _resolve_pdikit_command(["pdikit", *shlex.split(normalized)])
+            _resolve_pbikit_command(["pbikit", *shlex.split(normalized)])
         except AssertionError as exc:
             problems.append(f"{relative}: {exc}")
     return problems
@@ -428,32 +428,32 @@ def test_contract_sync_checker_reports_no_problems_for_bundled_skills() -> None:
     ("relative", "addition", "expected_fragment"),
     [
         (
-            "pdikit/SKILL.md",
-            "\n\n```bash\npdikit measure frobnicate --json\n```\n",
+            "pbikit/SKILL.md",
+            "\n\n```bash\npbikit measure frobnicate --json\n```\n",
             "unknown command path token 'frobnicate'",
         ),
         (
-            "pdikit/SKILL.md",
-            "\n\nRun `pdikit model inspect --bogus`.\n",
-            "invalid documented command ['pdikit', 'model', 'inspect', '--bogus']",
+            "pbikit/SKILL.md",
+            "\n\nRun `pbikit model inspect --bogus`.\n",
+            "invalid documented command ['pbikit', 'model', 'inspect', '--bogus']",
         ),
         (
-            "pdikit-measure-authoring/SKILL.md",
+            "pbikit-measure-authoring/SKILL.md",
             "\n\nRun `measure frobnicate`.\n",
             "unknown command path token 'frobnicate'",
         ),
         (
-            "pdikit/SKILL.md",
+            "pbikit/SKILL.md",
             "\n\nUse `validation.not-real`.\n",
             "unknown id/field token validation.not-real",
         ),
         (
-            "pdikit/SKILL.md",
+            "pbikit/SKILL.md",
             "\n\nRead `data.not_a_field`.\n",
             "unknown id/field token data.not_a_field",
         ),
         (
-            "pdikit-model-editing/SKILL.md",
+            "pbikit-model-editing/SKILL.md",
             "\n\nHandle `model.missing-definition`.\n",
             "forbidden error id model.missing-definition",
         ),

@@ -1,6 +1,6 @@
-# pdikit
+# pbikit
 
-`pdikit` is a local, offline CLI for authoring Power BI TMDL/PBIP semantic models
+`pbikit` is a local, offline CLI for authoring Power BI TMDL/PBIP semantic models
 without Power BI Desktop. It discovers a semantic model on disk, inspects it,
 plans and applies targeted edits to measures, tables, columns, and relationships,
 validates TMDL and DAX, and emits stable machine-readable JSON for people and
@@ -9,13 +9,13 @@ AI coding agents.
 ## Requirements
 
 - Python 3.14 or newer (CI covers 3.14 and 3.15).
-- `uv` for the recommended tool install; the installed `pdikit` console script has
+- `uv` for the recommended tool install; the installed `pbikit` console script has
   no network dependency.
 
 ## Install
 
 ```bash
-uv tool install pdikit
+uv tool install pbikit
 ```
 
 For a checkout, see [CONTRIBUTING.md](CONTRIBUTING.md) for local setup and
@@ -24,13 +24,13 @@ bootstrapping.
 ## Commands
 
 ```
-pdikit model inspect        # read model summary/details
-pdikit model validate       # TMDL + DAX validation
-pdikit measure add|update|delete|list
-pdikit table add|update|delete
-pdikit column add|update|delete
-pdikit relationship add|update|delete
-pdikit skills list|install|validate
+pbikit model inspect        # read model summary/details
+pbikit model validate       # TMDL + DAX validation
+pbikit measure add|update|delete|list
+pbikit table add|update|delete
+pbikit column add|update|delete
+pbikit relationship add|update|delete
+pbikit skills list|install|validate
 ```
 
 Model-using and skills commands accept `--json`, emitting a single
@@ -38,7 +38,7 @@ Model-using and skills commands accept `--json`, emitting a single
 and internal errors). Mutations accept `--dry-run` to return the change plan with
 zero filesystem changes. Exit codes are `0` for success/no-op/warnings-only, `1`
 for domain/validation/IO refusal, `2` for usage/config errors, and `3` for
-internal errors. Run `pdikit --help` or `pdikit <command> --help` for flags.
+internal errors. Run `pbikit --help` or `pbikit <command> --help` for flags.
 
 ## Scope and non-goals
 
@@ -56,11 +56,11 @@ spellings.
 
 ## Agent skills
 
-`pdikit` ships four bundled Agent Skills — a router skill `pdikit` plus
-`pdikit-measure-authoring`, `pdikit-model-editing`, and `pdikit-model-validation` —
+`pbikit` ships four bundled Agent Skills — a router skill `pbikit` plus
+`pbikit-measure-authoring`, `pbikit-model-editing`, and `pbikit-model-validation` —
 that teach the locate → inspect → plan (`--dry-run`) → apply → validate workflow.
-List, validate, and install them with `pdikit skills list`,
-`pdikit skills validate`, and `pdikit skills install --all` (default target
+List, validate, and install them with `pbikit skills list`,
+`pbikit skills validate`, and `pbikit skills install --all` (default target
 `<cwd>/.agents/skills`).
 
 ## Project documentation

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 import pytest
 from click.testing import CliRunner, Result
 
-from pdikit.cli import cli
+from pbikit.cli import cli
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -77,7 +77,7 @@ def test_inspect_json_summary_exposes_documented_model_facts(model_copy: Path) -
 
     assert data["model"]["name"] == "Sales"
     assert data["model"]["culture"] == "en-US"
-    assert data["model"]["description"] == "Sales semantic model used by pdikit tests."
+    assert data["model"]["description"] == "Sales semantic model used by pbikit tests."
     assert data["model"]["documents"] == [
         "model.tmdl",
         "relationships.tmdl",

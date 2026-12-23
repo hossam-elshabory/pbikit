@@ -1,4 +1,4 @@
-"""Subprocess smoke suite for the installed ``pdikit`` console script."""
+"""Subprocess smoke suite for the installed ``pbikit`` console script."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pdikit
+import pbikit
 
 SALES_MODEL = (
     Path(__file__).resolve().parents[1] / "fixtures" / "models" / "sales" / "Sales.SemanticModel"
@@ -18,10 +18,10 @@ SALES_MODEL = (
 
 def _console_script() -> Path:
     suffix = ".exe" if os.name == "nt" else ""
-    return Path(sys.executable).with_name(f"pdikit{suffix}")
+    return Path(sys.executable).with_name(f"pbikit{suffix}")
 
 
-def _run_pdikit(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
+def _run_pbikit(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [str(_console_script()), *args],
         cwd=cwd,
@@ -34,24 +34,24 @@ def _run_pdikit(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 def test_installed_console_script_reports_version(tmp_path: Path) -> None:
-    result = _run_pdikit(tmp_path, "--version")
+    result = _run_pbikit(tmp_path, "--version")
 
     assert result.returncode == 0
-    assert result.stdout.strip() == f"pdikit {pdikit.__version__}"
+    assert result.stdout.strip() == f"pbikit {pbikit.__version__}"
     assert result.stderr == ""
 
 
 def test_installed_console_script_help_is_human_text(tmp_path: Path) -> None:
-    result = _run_pdikit(tmp_path, "--help")
+    result = _run_pbikit(tmp_path, "--help")
 
     assert result.returncode == 0
-    assert result.stdout.startswith("Usage: pdikit")
+    assert result.stdout.startswith("Usage: pbikit")
     assert '"schema_version"' not in result.stdout
     assert result.stderr == ""
 
 
 def test_installed_console_script_usage_error_exits_two_human(tmp_path: Path) -> None:
-    result = _run_pdikit(tmp_path, "nope")
+    result = _run_pbikit(tmp_path, "nope")
 
     assert result.returncode == 2
     assert result.stdout == ""
@@ -59,7 +59,7 @@ def test_installed_console_script_usage_error_exits_two_human(tmp_path: Path) ->
 
 
 def test_installed_console_script_usage_error_with_json_emits_envelope(tmp_path: Path) -> None:
-    result = _run_pdikit(tmp_path, "--json", "nope")
+    result = _run_pbikit(tmp_path, "--json", "nope")
 
     assert result.returncode == 2
     assert result.stderr == ""
@@ -70,7 +70,7 @@ def test_installed_console_script_usage_error_with_json_emits_envelope(tmp_path:
 
 
 def test_installed_console_script_validates_bundled_skills(tmp_path: Path) -> None:
-    result = _run_pdikit(tmp_path, "skills", "validate", "--json")
+    result = _run_pbikit(tmp_path, "skills", "validate", "--json")
 
     assert result.returncode == 0, result.stdout + result.stderr
     payload = json.loads(result.stdout)
@@ -82,7 +82,7 @@ def test_installed_console_script_validates_bundled_skills(tmp_path: Path) -> No
 def test_installed_console_script_inspects_copied_model_fixture(tmp_path: Path) -> None:
     shutil.copytree(SALES_MODEL, tmp_path / "Sales.SemanticModel")
 
-    result = _run_pdikit(
+    result = _run_pbikit(
         tmp_path,
         "model",
         "inspect",

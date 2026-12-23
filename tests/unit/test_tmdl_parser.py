@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from pdikit.adapters.tmdl.parser import ParsedTmdl, parse_tmdl, read_tmdl
-from pdikit.domain.document import IndentStyle, NodeKind, TmdlNode
-from pdikit.domain.values import DocumentId, ExpressionForm, ExpressionLanguage, Severity
+from pbikit.adapters.tmdl.parser import ParsedTmdl, parse_tmdl, read_tmdl
+from pbikit.domain.document import IndentStyle, NodeKind, TmdlNode
+from pbikit.domain.values import DocumentId, ExpressionForm, ExpressionLanguage, Severity
 
 SNIPPET_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "snippets" / "tmdl"
 

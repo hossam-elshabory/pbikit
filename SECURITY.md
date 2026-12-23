@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Security fixes are provided for the latest released minor line of `pdikit`.
+Security fixes are provided for the latest released minor line of `pbikit`.
 
 | Version | Supported |
 | --- | --- |
@@ -12,7 +12,7 @@ Security fixes are provided for the latest released minor line of `pdikit`.
 ## Reporting a vulnerability
 
 Report vulnerabilities privately through GitHub private vulnerability reporting on
-the [`mudassir09/pdikit`](https://github.com/mudassir09/pdikit/security/advisories/new)
+the [`mudassir09/pbikit`](https://github.com/mudassir09/pbikit/security/advisories/new)
 repository. Do not open a public issue for security reports.
 
 ## Audit posture

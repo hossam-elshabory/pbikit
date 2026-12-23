@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 from click.testing import CliRunner, Result
 
-from pdikit.cli import cli
+from pbikit.cli import cli
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -419,7 +419,7 @@ def test_table_delete_missing_table_and_dry_run_touch_nothing(tmp_path: Path) ->
     assert payload["data"]["changed_files"] == []
     assert _snapshot(model) == before
     assert not list(model.rglob("*.tmp"))
-    assert not list(model.rglob(".*pdikit*"))
+    assert not list(model.rglob(".*pbikit*"))
 
 
 def test_table_add_and_delete_preserve_model_bom_crlf_and_final_newline_state(

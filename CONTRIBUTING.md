@@ -2,7 +2,7 @@
 
 ## Development setup
 
-`pdikit` targets Python 3.14+ and uses `uv` for environment and dependency management.
+`pbikit` targets Python 3.14+ and uses `uv` for environment and dependency management.
 
 ```bash
 uv sync --locked --group dev
@@ -45,18 +45,18 @@ Install the git hooks with `uv run prek install`. Hooks are configured in
 Releases are managed by python-semantic-release (PSR) from Conventional Commits on
 `main`. The project starts at `0.1.0`; `allow_zero_version = false` makes the first
 publication `1.0.0`. Never hand-edit `CHANGELOG.md` or the skill version stamps —
-PSR updates `pyproject.toml`, `CHANGELOG.md`, and both `metadata.pdikit.*` versions
+PSR updates `pyproject.toml`, `CHANGELOG.md`, and both `metadata.pbikit.*` versions
 in all four `SKILL.md` files during a release.
 
 Release publication is gated by the repository variable
-`PDIKIT_RELEASES_ENABLED`:
+`PBIKIT_RELEASES_ENABLED`:
 
-1. Keep `PDIKIT_RELEASES_ENABLED` **unset** until every item in
+1. Keep `PBIKIT_RELEASES_ENABLED` **unset** until every item in
    [docs/release-gate.md](docs/release-gate.md) is verified.
 2. With the variable unset, every push to `main` is a release no-op: the `release`,
    `smoke`, and `publish` jobs are skipped.
 3. After the 1.0.0 gate passes and the PR CI matrix and built-wheel smoke are green,
-   a maintainer sets `PDIKIT_RELEASES_ENABLED=true` in repository settings.
+   a maintainer sets `PBIKIT_RELEASES_ENABLED=true` in repository settings.
 4. The next push to `main` runs PSR to create the version commit, `vX.Y.Z` tag,
    changelog entry, and GitHub Release; `smoke` installs the built wheel in clean
    environments on Ubuntu and Windows; `publish` uploads to PyPI through OIDC
@@ -68,5 +68,5 @@ record any new scripted agent evaluation runs in `docs/agent-evaluation.md`.
 
 ## Bootstrapping
 
-To bootstrap a local checkout, run `uv sync --locked --group dev` and use `uv run pdikit`
+To bootstrap a local checkout, run `uv sync --locked --group dev` and use `uv run pbikit`
 from the project directory, or `uv tool install .` to install the console script.

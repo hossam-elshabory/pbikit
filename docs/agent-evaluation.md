@@ -6,7 +6,7 @@ of the realistic fixture `tests/fixtures/models/sales/Sales.SemanticModel`; no
 files under `tests/fixtures/` are modified.
 
 - **Date:** 2026-12-23 (UTC)
-- **Package:** `pdikit 0.1.0` from the repository source tree (`uv run pdikit`)
+- **Package:** `pbikit 0.1.0` from the repository source tree (`uv run pbikit`)
 - **Platform:** Linux, Python 3.14, offline temporary copies of the Sales fixture
 
 All scenarios follow the skill workflow: locate → inspect where needed → plan with
@@ -21,18 +21,18 @@ The fixture intentionally contains `futureCompatibilityFlag`, so the advisory
 **Commands executed:**
 
 ```bash
-pdikit measure add --model <tmp>/Sales.SemanticModel --table Sales \
+pbikit measure add --model <tmp>/Sales.SemanticModel --table Sales \
   --name "Average Sales Amount" \
   --expression "DIVIDE([Total Sales], COUNTROWS(Sales))" \
   --format-string "0.00" --display-folder "Revenue" \
   --description "Average sales amount per row." --dry-run --json
-pdikit measure add --model <tmp>/Sales.SemanticModel --table Sales \
+pbikit measure add --model <tmp>/Sales.SemanticModel --table Sales \
   --name "Average Sales Amount" \
   --expression "DIVIDE([Total Sales], COUNTROWS(Sales))" \
   --format-string "0.00" --display-folder "Revenue" \
   --description "Average sales amount per row." --json
-pdikit model validate --model <tmp>/Sales.SemanticModel --json
-pdikit measure list --model <tmp>/Sales.SemanticModel --table Sales --json
+pbikit model validate --model <tmp>/Sales.SemanticModel --json
+pbikit measure list --model <tmp>/Sales.SemanticModel --table Sales --json
 ```
 
 **Observed results:**
@@ -60,10 +60,10 @@ remediate it with `measure update`, and confirm a clean validation.
 **Commands executed:**
 
 ```bash
-pdikit model validate --model <tmp>/Sales.SemanticModel --json    # exits 1
-pdikit measure update --model <tmp>/Sales.SemanticModel --table Sales \
+pbikit model validate --model <tmp>/Sales.SemanticModel --json    # exits 1
+pbikit measure update --model <tmp>/Sales.SemanticModel --table Sales \
   --name "Broken Total" --expression "SUM(Sales[Quantity] * Sales[NetPrice])" --json
-pdikit model validate --model <tmp>/Sales.SemanticModel --json
+pbikit model validate --model <tmp>/Sales.SemanticModel --json
 ```
 
 **Observed results:**
@@ -88,16 +88,16 @@ endpoints and verify it in the model.
 **Commands executed:**
 
 ```bash
-pdikit relationship add --model <tmp>/Sales.SemanticModel \
+pbikit relationship add --model <tmp>/Sales.SemanticModel \
   --from-table Sales --from-column SalesKey \
   --to-table Product --to-column ProductKey \
   --cross-filtering-behavior bothDirections --no-is-active --dry-run --json
-pdikit relationship add --model <tmp>/Sales.SemanticModel \
+pbikit relationship add --model <tmp>/Sales.SemanticModel \
   --from-table Sales --from-column SalesKey \
   --to-table Product --to-column ProductKey \
   --cross-filtering-behavior bothDirections --no-is-active --json
-pdikit model validate --model <tmp>/Sales.SemanticModel --json
-pdikit model inspect --model <tmp>/Sales.SemanticModel --details --json
+pbikit model validate --model <tmp>/Sales.SemanticModel --json
+pbikit model inspect --model <tmp>/Sales.SemanticModel --details --json
 ```
 
 **Observed results:**

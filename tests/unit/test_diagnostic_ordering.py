@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from pdikit.domain.diagnostics import Diagnostic, order_diagnostics
-from pdikit.domain.values import DocumentId, Severity, SourceRef
+from pbikit.domain.diagnostics import Diagnostic, order_diagnostics
+from pbikit.domain.values import DocumentId, Severity, SourceRef
 
 MODEL = DocumentId("model.tmdl")
 TABLE = DocumentId("tables/T.tmdl")

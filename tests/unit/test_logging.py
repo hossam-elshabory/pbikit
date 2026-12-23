@@ -8,12 +8,12 @@ from typing import TYPE_CHECKING
 import pytest
 from click.testing import CliRunner
 
-from pdikit.cli import cli
+from pbikit.cli import cli
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-from pdikit.logging import (
+from pbikit.logging import (
     REDACTED,
     LoggingConfigError,
     configure_logging,
@@ -38,7 +38,7 @@ def test_logging_options_default_to_warning_and_human_output() -> None:
 def test_logging_options_read_environment_fallbacks() -> None:
     options = resolve_logging_options(
         None,
-        environ={"PDIKIT_LOG_LEVEL": "DEBUG", "PDIKIT_LOG_JSON": "true"},
+        environ={"PBIKIT_LOG_LEVEL": "DEBUG", "PBIKIT_LOG_JSON": "true"},
     )
 
     assert options.level == "debug"
@@ -49,7 +49,7 @@ def test_logging_cli_flags_override_environment_fallbacks() -> None:
     options = resolve_logging_options(
         "error",
         cli_json=False,
-        environ={"PDIKIT_LOG_LEVEL": "debug", "PDIKIT_LOG_JSON": "true"},
+        environ={"PBIKIT_LOG_LEVEL": "debug", "PBIKIT_LOG_JSON": "true"},
     )
 
     assert options.level == "error"
@@ -59,8 +59,8 @@ def test_logging_cli_flags_override_environment_fallbacks() -> None:
 @pytest.mark.parametrize(
     ("environ", "option"),
     [
-        ({"PDIKIT_LOG_LEVEL": "loud"}, "--log-level"),
-        ({"PDIKIT_LOG_JSON": "maybe"}, "--log-json"),
+        ({"PBIKIT_LOG_LEVEL": "loud"}, "--log-level"),
+        ({"PBIKIT_LOG_JSON": "maybe"}, "--log-json"),
     ],
 )
 def test_invalid_environment_fallback_is_a_logging_config_error(
@@ -76,7 +76,7 @@ def test_invalid_environment_fallback_is_a_logging_config_error(
 
 def test_logging_writes_only_to_stderr_and_honors_level(capsys: pytest.CaptureFixture[str]) -> None:
     configure_logging("warning", json_output=False)
-    logger = get_logger("pdikit.test")
+    logger = get_logger("pbikit.test")
     logger.info("hidden_info", count=1)
     logger.warning("visible_warning", count=2)
 
@@ -90,7 +90,7 @@ def test_logging_writes_only_to_stderr_and_honors_level(capsys: pytest.CaptureFi
 
 def test_logging_json_mode_emits_one_object_per_line(capsys: pytest.CaptureFixture[str]) -> None:
     configure_logging("debug", json_output=True)
-    logger = get_logger("pdikit.test")
+    logger = get_logger("pbikit.test")
     logger.debug("first_event", count=1)
     logger.info("second_event", count=2)
 
@@ -112,7 +112,7 @@ def test_logging_redacts_secrets_tmdl_content_and_raw_dax(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     configure_logging("info", json_output=True)
-    logger = get_logger("pdikit.test")
+    logger = get_logger("pbikit.test")
     sensitive_fields = {
         "token": "TOKEN_VALUE",
         "password": "PASSWORD_VALUE",
@@ -193,7 +193,7 @@ def test_root_log_env_fallbacks_emit_debug_json_log_to_stderr() -> None:
     result = CliRunner().invoke(
         cli,
         ("measure", "list"),
-        env={"PDIKIT_LOG_LEVEL": "debug", "PDIKIT_LOG_JSON": "true"},
+        env={"PBIKIT_LOG_LEVEL": "debug", "PBIKIT_LOG_JSON": "true"},
     )
 
     assert result.exit_code == 1

@@ -108,16 +108,16 @@ jobs:
           uv venv --python 3.14 .venv-clean
           if [ "$RUNNER_OS" = "Windows" ]; then
             python_path=".venv-clean/Scripts/python.exe"
-            pdikit=".venv-clean/Scripts/pdikit.exe"
+            pbikit=".venv-clean/Scripts/pbikit.exe"
           else
             python_path=".venv-clean/bin/python"
-            pdikit=".venv-clean/bin/pdikit"
+            pbikit=".venv-clean/bin/pbikit"
           fi
           uv pip install --python "$python_path" dist/*.whl
-          "$pdikit" --version
-          "$pdikit" skills validate
+          "$pbikit" --version
+          "$pbikit" skills validate
           model_path=$(find tests/fixtures/models -name model.tmdl -print -quit)
-          "$pdikit" model inspect --model "$model_path" --json
+          "$pbikit" model inspect --model "$model_path" --json
 
   audit:
     if: github.event_name == 'schedule'

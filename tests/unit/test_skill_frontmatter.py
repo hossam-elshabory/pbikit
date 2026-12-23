@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-import pdikit
-from pdikit.skills import SkillFrontmatter, parse_frontmatter
+import pbikit
+from pbikit.skills import SkillFrontmatter, parse_frontmatter
 
 
 def test_frontmatter_model_accepts_spec_fields_and_metadata_strings() -> None:
@@ -15,13 +15,13 @@ def test_frontmatter_model_accepts_spec_fields_and_metadata_strings() -> None:
             "name": "demo-skill",
             "description": "Demo description.",
             "license": "MIT",
-            "compatibility": "Requires the pdikit CLI.",
-            "metadata": {"pdikit.skill-version": pdikit.__version__},
+            "compatibility": "Requires the pbikit CLI.",
+            "metadata": {"pbikit.skill-version": pbikit.__version__},
         }
     )
 
     assert model.name == "demo-skill"
-    assert model.metadata == {"pdikit.skill-version": pdikit.__version__}
+    assert model.metadata == {"pbikit.skill-version": pbikit.__version__}
 
 
 @pytest.mark.parametrize(
@@ -36,7 +36,7 @@ def test_frontmatter_model_accepts_spec_fields_and_metadata_strings() -> None:
         {"name": "demo", "description": "x", "compatibility": "x" * 501},
         {"name": "demo", "description": "x", "license": 123},
         {"name": "demo", "description": "x", "metadata": {"version": 1}},
-        {"name": "demo", "description": "x", "version": pdikit.__version__},
+        {"name": "demo", "description": "x", "version": pbikit.__version__},
     ],
 )
 def test_frontmatter_model_rejects_invalid_fields(payload: dict[str, object]) -> None:

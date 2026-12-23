@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import pytest
 from click.testing import CliRunner, Result
 
-from pdikit.cli import cli
+from pbikit.cli import cli
 
 if TYPE_CHECKING:
     from pathlib import Path

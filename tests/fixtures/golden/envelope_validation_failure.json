@@ -28,7 +28,7 @@
   "error": {
     "code": "validation.failed",
     "message": "Validation failed with 1 error.",
-    "hint": "Fix the errors and run 'pdikit model validate' again.",
+    "hint": "Fix the errors and run 'pbikit model validate' again.",
     "details": null,
     "location": null,
     "diagnostics": [
