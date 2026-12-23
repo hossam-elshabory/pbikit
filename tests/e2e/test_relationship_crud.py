@@ -132,6 +132,12 @@ def test_relationship_add_omits_default_options_and_quotes_endpoint_segments(
         "--model",
         str(model),
         *_endpoints_args(from_column="Account ID", to_column="Col'on"),
+        "--from-cardinality",
+        "many",
+        "--to-cardinality",
+        "one",
+        "--cross-filtering-behavior",
+        "oneDirection",
         "--is-active",
         "--json",
     )
@@ -323,7 +329,7 @@ def test_relationship_update_edits_clears_and_preserves_identifier_and_endpoints
             "\tfromColumn: T.A\n"
             "\ttoColumn: U.B\n"
             "\tisActive: false\n"
-            "\tcrossFilteringBehavior: bothDirections\n"
+            "\tcrossFilteringBehavior: oneDirection\n"
             "\tfromCardinality: many\n"
             "\ttoCardinality: one\n"
         ),
@@ -335,11 +341,11 @@ def test_relationship_update_edits_clears_and_preserves_identifier_and_endpoints
         str(model),
         *_endpoints_args(from_table="t", from_column="a", to_table="u", to_column="b"),
         "--from-cardinality",
-        "many",
-        "--to-cardinality",
         "one",
+        "--to-cardinality",
+        "many",
         "--cross-filtering-behavior",
-        "oneDirection",
+        "bothDirections",
         "--is-active",
         "--json",
     )
@@ -350,9 +356,9 @@ def test_relationship_update_edits_clears_and_preserves_identifier_and_endpoints
         f"relationship {RELATIONSHIP_ID}\n"
         "\tfromColumn: T.A\n"
         "\ttoColumn: U.B\n"
-        "\tcrossFilteringBehavior: oneDirection\n"
-        "\tfromCardinality: many\n"
-        "\ttoCardinality: one\n"
+        "\tcrossFilteringBehavior: bothDirections\n"
+        "\tfromCardinality: one\n"
+        "\ttoCardinality: many\n"
     )
     assert relationship_file.read_text(encoding="utf-8") == expected
     mtime = relationship_file.stat().st_mtime_ns
@@ -384,7 +390,7 @@ def test_relationship_update_edits_clears_and_preserves_identifier_and_endpoints
         f"relationship {RELATIONSHIP_ID}\n"
         "\tfromColumn: T.A\n"
         "\ttoColumn: U.B\n"
-        "\tcrossFilteringBehavior: oneDirection\n"
+        "\tcrossFilteringBehavior: bothDirections\n"
         "\tisActive: false\n"
     )
 
@@ -659,3 +665,115 @@ def test_relationship_update_and_delete_preserve_crlf_bom_and_missing_final_newl
     )
     assert deleted.exit_code == 0, deleted.output
     assert relationship_file.read_bytes() == b"\xef\xbb\xbf"
+
+
+def test_relationship_add_appends_to_existing_crlf_bom_file_preserving_bytes(
+    tmp_path: Path,
+) -> None:
+    model = tmp_path / "Bytes.SemanticModel"
+    definition = model / "definition"
+    tables = definition / "tables"
+    tables.mkdir(parents=True)
+    (definition / "model.tmdl").write_bytes(b"model M\n\nref table T\nref table U\n")
+    (tables / "T.tmdl").write_bytes(b"table T\n\tcolumn A\n\t\tdataType: int64\n")
+    (tables / "U.tmdl").write_bytes(b"table U\n\tcolumn B\n\t\tdataType: int64\n")
+    relationship_file = definition / "relationships.tmdl"
+    relationship_file.write_bytes(
+        b"\xef\xbb\xbfrelationship " + RELATIONSHIP_ID.encode() + b"\r\n"
+        b"\tfromColumn: T.A\r\n"
+        b"\ttoColumn: U.B"
+    )
+    result = _invoke(
+        "add",
+        "--model",
+        str(model),
+        *_endpoints_args(from_table="U", from_column="B", to_table="T", to_column="A"),
+        "--no-is-active",
+        "--json",
+    )
+    assert result.exit_code == 0, result.output
+    data = relationship_file.read_bytes()
+    assert data.startswith(b"\xef\xbb\xbf")
+    assert b"\r\n" in data
+    assert b"\n" not in data.replace(b"\r\n", b"")
+    text = data[3:].decode("utf-8")
+    new_identifier = next(
+        match for match in UUID_V4.finditer(text) if match.group(0) != RELATIONSHIP_ID
+    )
+    assert data == (
+        b"\xef\xbb\xbfrelationship " + RELATIONSHIP_ID.encode() + b"\r\n"
+        b"\tfromColumn: T.A\r\n"
+        b"\ttoColumn: U.B\r\n"
+        b"\r\n" + f"relationship {new_identifier.group(0)}\r\n".encode() + b"\tfromColumn: U.B\r\n"
+        b"\ttoColumn: T.A\r\n"
+        b"\tisActive: false"
+    )
+
+
+@pytest.mark.parametrize("verb", ["update", "delete"])
+def test_relationship_update_and_delete_fail_when_both_files_exist(
+    tmp_path: Path,
+    verb: str,
+) -> None:
+    relationships = f"relationship {RELATIONSHIP_ID}\n\tfromColumn: T.A\n\ttoColumn: U.B\n"
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        relationships_text=relationships,
+        legacy_relationships_text=relationships,
+    )
+    before = _snapshot(model)
+    extra = ("--is-active",) if verb == "update" else ()
+    result = _invoke(
+        verb,
+        "--model",
+        str(model),
+        *_endpoints_args(),
+        *extra,
+        "--json",
+    )
+    assert result.exit_code == 1
+    payload = json.loads(result.stdout)
+    assert payload["error"]["code"] == "validation.failed"
+    assert any(
+        item["id"] == "model.ambiguous-relationship-file"
+        for item in payload["error"]["diagnostics"]
+    )
+    assert _snapshot(model) == before
+
+
+def test_relationship_delete_edits_legacy_relationship_file(tmp_path: Path) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        legacy_relationships_text=(
+            f"relationship {RELATIONSHIP_ID}\n\tfromColumn: T.A\n\ttoColumn: U.B\n"
+        ),
+    )
+    result = _invoke(
+        "delete",
+        "--model",
+        str(model),
+        *_endpoints_args(),
+        "--json",
+    )
+    assert result.exit_code == 0, result.output
+    assert (model / "definition" / "relationship.tmdl").read_text(encoding="utf-8") == ""
+    assert not (model / "definition" / "relationships.tmdl").exists()
+
+
+def test_relationship_add_dry_run_touches_nothing(tmp_path: Path) -> None:
+    model = _write_model(tmp_path / "M.SemanticModel")
+    before = _snapshot(model)
+    result = _invoke(
+        "add",
+        "--model",
+        str(model),
+        *_endpoints_args(),
+        "--dry-run",
+        "--json",
+    )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["data"]["applied"] is False
+    assert payload["data"]["changed_files"] == []
+    assert _snapshot(model) == before
+    assert not list(model.rglob("*.tmp"))

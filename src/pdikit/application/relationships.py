@@ -21,21 +21,20 @@ from pdikit.application.tmdl_nodes import (
     remove_declaration_text,
 )
 from pdikit.domain.change_plan import ChangePlan, FileChange, PlannedChange, PlanTarget
-from pdikit.domain.diagnostics import Diagnostic
 from pdikit.domain.document import NodeKind
+from pdikit.domain.rules import validate_snapshot
 from pdikit.domain.tmdl_render import render_relationship_lines
 from pdikit.domain.tmdl_values import ENUM_VALUES, canonical_enum_value
 from pdikit.domain.values import (
     DocumentId,
     ObjectName,
     QualifiedName,
-    Severity,
-    SourceRef,
     parse_qualified_name,
 )
 from pdikit.errors import PdikitError
 
 if TYPE_CHECKING:
+    from pdikit.domain.diagnostics import Diagnostic
     from pdikit.domain.document import TmdlDocument, TmdlNode
     from pdikit.domain.snapshot import Table
     from pdikit.ports.model_store import LoadedModel
@@ -62,6 +61,9 @@ CLEARABLE_RELATIONSHIP_FIELDS = (
     "is-active",
 )
 
+_DEFAULT_FROM_CARDINALITY = "many"
+_DEFAULT_TO_CARDINALITY = "one"
+_DEFAULT_CROSS_FILTERING = "oneDirection"
 _RELATIONSHIP_PROPERTY_ORDER = (
     "isActive",
     "crossFilteringBehavior",
@@ -89,7 +91,6 @@ class RelationshipAddRequest:
     to_cardinality: str | None = None
     cross_filtering_behavior: str | None = None
     is_active: bool | None = None
-    identifier: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,12 +165,6 @@ def normalize_relationship_add_request(request: RelationshipAddRequest) -> Relat
         request.to_table,
         request.to_column,
     )
-    if request.identifier is not None and request.identifier == "":
-        raise PdikitError(
-            code="cli.usage.invalid-value",
-            message="Relationship identifier must not be empty.",
-            hint="Omit the identifier so pdikit generates a UUID v4.",
-        )
     return replace(
         request,
         from_cardinality=_canonical_enum(
@@ -254,26 +249,19 @@ def validate_relationship_update_request(request: RelationshipUpdateRequest) -> 
     return normalize_relationship_update_request(request).clear
 
 
-def _ambiguous_relationship_file_diagnostic(legacy: TmdlDocument) -> Diagnostic:
-    source = (
-        legacy.nodes[0].span
-        if legacy.nodes
-        else SourceRef(
-            document=legacy.document_id,
-            start=0,
-            end=0,
-            start_line=1,
-            start_column=1,
-            end_line=1,
-            end_column=1,
-        )
+def _ambiguous_relationship_file_diagnostics(
+    loaded: LoadedModel,
+    baseline_errors: tuple[Diagnostic, ...],
+) -> tuple[Diagnostic, ...]:
+    found = tuple(
+        item for item in baseline_errors if item.id == "model.ambiguous-relationship-file"
     )
-    return Diagnostic(
-        id="model.ambiguous-relationship-file",
-        severity=Severity.ERROR,
-        message="Both 'relationships.tmdl' and 'relationship.tmdl' exist.",
-        hint="Keep a single relationship document and remove the duplicate file.",
-        source=source,
+    if found:
+        return found
+    return tuple(
+        item
+        for item in validate_snapshot(loaded.snapshot)
+        if item.id == "model.ambiguous-relationship-file"
     )
 
 
@@ -290,15 +278,12 @@ def _relationship_document(
         elif folded == "relationship.tmdl":
             legacy = document
     if canonical is not None and legacy is not None:
-        diagnostic = next(
-            (item for item in baseline_errors if item.id == "model.ambiguous-relationship-file"),
-            _ambiguous_relationship_file_diagnostic(legacy),
-        )
+        diagnostics = _ambiguous_relationship_file_diagnostics(loaded, baseline_errors)
         raise PlanRefusedError(
             code="validation.failed",
             message="Validation failed with 1 error.",
             hint="Keep a single relationship document and remove the duplicate file.",
-            diagnostics=(diagnostic,),
+            diagnostics=diagnostics,
         )
     if canonical is not None:
         return canonical, canonical.document_id
@@ -514,20 +499,6 @@ def _append_root_block(document: TmdlDocument, block_lines: tuple[str, ...]) -> 
     )
 
 
-def _duplicate_relationship_diagnostic(
-    endpoints: tuple[QualifiedName, QualifiedName],
-    existing: _RelationshipSite,
-) -> Diagnostic:
-    from_column, to_column = endpoints
-    return Diagnostic(
-        id="relationship.duplicate",
-        severity=Severity.ERROR,
-        message=f"Relationship duplicates the endpoint pair '{from_column}' -> '{to_column}'.",
-        hint="Keep only one relationship for each ordered endpoint pair.",
-        source=existing.node.span,
-    )
-
-
 def add_relationship_plan(
     loaded: LoadedModel,
     baseline_errors: tuple[Diagnostic, ...],
@@ -537,25 +508,12 @@ def add_relationship_plan(
     normalized = normalize_relationship_add_request(request)
     document, document_id = _relationship_document(loaded, baseline_errors)
     from_column, to_column = _resolve_add_endpoints(loaded, normalized)
-    sites = _relationship_sites(loaded)
-    duplicates = _matching_sites(sites, from_column, to_column)
-    if duplicates:
-        diagnostic = _duplicate_relationship_diagnostic(
-            (from_column, to_column),
-            duplicates[0],
-        )
-        raise PlanRefusedError(
-            code="validation.failed",
-            message="Validation failed with 1 error.",
-            hint="Fix the errors and retry the mutation.",
-            diagnostics=(diagnostic,),
-        )
-    identifier = normalized.identifier if normalized.identifier is not None else str(uuid4())
+    identifier = str(uuid4())
     unit = indent_unit(document) if document is not None else "\t"
     block_lines = render_relationship_lines(
         identifier=identifier,
-        from_column=(from_column.table.value, from_column.name.value),
-        to_column=(to_column.table.value, to_column.name.value),
+        from_column=from_column,
+        to_column=to_column,
         from_cardinality=normalized.from_cardinality,
         to_cardinality=normalized.to_cardinality,
         cross_filtering_behavior=normalized.cross_filtering_behavior,
@@ -626,6 +584,7 @@ def _edit_enum_option(  # noqa: PLR0913 - explicit edit inputs
     enum_key: str,
     desired: str | None,
     clear: bool,
+    default_value: str,
     property_indent: str,
     replacements: list[LineReplacement],
     new_properties: dict[str, str],
@@ -637,7 +596,8 @@ def _edit_enum_option(  # noqa: PLR0913 - explicit edit inputs
     if desired is None:
         return
     if prop is None:
-        new_properties[canonical_key] = f"{property_indent}{canonical_key}: {desired}"
+        if desired.casefold() != default_value.casefold():
+            new_properties[canonical_key] = f"{property_indent}{canonical_key}: {desired}"
         return
     current_raw = prop.value
     current_canonical = (
@@ -645,6 +605,9 @@ def _edit_enum_option(  # noqa: PLR0913 - explicit edit inputs
     )
     current_value = current_canonical if current_canonical is not None else current_raw
     if current_value is not None and current_value.casefold() == desired.casefold():
+        return
+    if desired.casefold() == default_value.casefold():
+        _remove_child(document, prop, replacements)
         return
     _replace_property_line(document, prop, desired, replacements)
 
@@ -667,12 +630,7 @@ def _edit_is_active(  # noqa: PLR0913 - explicit edit inputs
         return
     if desired is None:
         return
-    if prop is not None:
-        current = bool_property_value(prop)
-    elif flag is not None:
-        current = True
-    else:
-        current = True
+    current = bool_property_value(prop) if prop is not None else True
     if desired == current:
         return
     if desired:
@@ -723,6 +681,7 @@ def update_relationship_plan(
         enum_key="crossfilteringbehavior",
         desired=normalized.cross_filtering_behavior,
         clear="cross-filtering-behavior" in clear,
+        default_value=_DEFAULT_CROSS_FILTERING,
         property_indent=property_indent,
         replacements=replacements,
         new_properties=new_properties,
@@ -734,6 +693,7 @@ def update_relationship_plan(
         enum_key="fromcardinality",
         desired=normalized.from_cardinality,
         clear="from-cardinality" in clear,
+        default_value=_DEFAULT_FROM_CARDINALITY,
         property_indent=property_indent,
         replacements=replacements,
         new_properties=new_properties,
@@ -745,6 +705,7 @@ def update_relationship_plan(
         enum_key="tocardinality",
         desired=normalized.to_cardinality,
         clear="to-cardinality" in clear,
+        default_value=_DEFAULT_TO_CARDINALITY,
         property_indent=property_indent,
         replacements=replacements,
         new_properties=new_properties,

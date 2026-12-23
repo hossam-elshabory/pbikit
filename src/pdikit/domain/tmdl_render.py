@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from pdikit.domain.refs import REF_KINDS
-from pdikit.domain.values import ExpressionForm, split_reference_segments
+from pdikit.domain.values import ExpressionForm, QualifiedName, split_reference_segments
 
 __all__ = [
     "BARE_NAME_PATTERN",
@@ -290,15 +290,11 @@ def render_column_lines(  # noqa: C901, PLR0913 - one parameter per rendered col
     return tuple(lines)
 
 
-def _render_qualified_name(table: str, column: str) -> str:
-    return f"{quote_name(table)}.{quote_name(column)}"
-
-
 def render_relationship_lines(  # noqa: PLR0913 - one parameter per rendered relationship field
     *,
     identifier: str,
-    from_column: tuple[str, str],
-    to_column: tuple[str, str],
+    from_column: QualifiedName,
+    to_column: QualifiedName,
     from_cardinality: str | None = None,
     to_cardinality: str | None = None,
     cross_filtering_behavior: str | None = None,
@@ -311,16 +307,23 @@ def render_relationship_lines(  # noqa: PLR0913 - one parameter per rendered rel
     lines: list[str] = list(render_description(description, declaration_indent))
     lines.append(f"{declaration_indent}relationship {identifier}")
     property_indent = declaration_indent + indent_unit
-    from_table, from_name = from_column
-    to_table, to_name = to_column
-    lines.append(f"{property_indent}fromColumn: {_render_qualified_name(from_table, from_name)}")
-    lines.append(f"{property_indent}toColumn: {_render_qualified_name(to_table, to_name)}")
+    lines.append(
+        f"{property_indent}fromColumn: "
+        f"{quote_name(from_column.table.value)}.{quote_name(from_column.name.value)}"
+    )
+    lines.append(
+        f"{property_indent}toColumn: "
+        f"{quote_name(to_column.table.value)}.{quote_name(to_column.name.value)}"
+    )
     if not is_active:
         lines.append(f"{property_indent}isActive: false")
-    if cross_filtering_behavior is not None:
+    if (
+        cross_filtering_behavior is not None
+        and cross_filtering_behavior.casefold() != "onedirection"
+    ):
         lines.append(f"{property_indent}crossFilteringBehavior: {cross_filtering_behavior}")
-    if from_cardinality is not None:
+    if from_cardinality is not None and from_cardinality.casefold() != "many":
         lines.append(f"{property_indent}fromCardinality: {from_cardinality}")
-    if to_cardinality is not None:
+    if to_cardinality is not None and to_cardinality.casefold() != "one":
         lines.append(f"{property_indent}toCardinality: {to_cardinality}")
     return tuple(lines)
