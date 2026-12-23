@@ -76,9 +76,22 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["INP001", "PLR2004", "S101", "S603"]
+"tools/**" = ["INP001"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.uv.build-backend]
+source-include = [
+    "tests/**",
+    "docs/**",
+    "tools/**",
+    "CODING_STANDARDS.md",
+    "CONTRIBUTING.md",
+    "GLOSSARY.md",
+    "SECURITY.md",
+    "prek.toml",
+]
 
 [tool.ty.environment]
 python-version = "3.14"
@@ -91,17 +104,7 @@ commit_parser = "conventional"
 tag_format = "v{version}"
 allow_zero_version = false
 version_toml = ["pyproject.toml:project.version"]
-version_variables = [
-    "src/pbikit/skills/pbikit/SKILL.md:metadata.pbikit.skill-version:nf",
-    "src/pbikit/skills/pbikit/SKILL.md:metadata.pbikit.min-cli-version:nf",
-    "src/pbikit/skills/pbikit-measure-authoring/SKILL.md:metadata.pbikit.skill-version:nf",
-    "src/pbikit/skills/pbikit-measure-authoring/SKILL.md:metadata.pbikit.min-cli-version:nf",
-    "src/pbikit/skills/pbikit-model-editing/SKILL.md:metadata.pbikit.skill-version:nf",
-    "src/pbikit/skills/pbikit-model-editing/SKILL.md:metadata.pbikit.min-cli-version:nf",
-    "src/pbikit/skills/pbikit-model-validation/SKILL.md:metadata.pbikit.skill-version:nf",
-    "src/pbikit/skills/pbikit-model-validation/SKILL.md:metadata.pbikit.min-cli-version:nf",
-]
-build_command = 'uv lock --upgrade-package "$PACKAGE_NAME" && git add uv.lock && uv build'
+build_command = 'uv lock --upgrade-package "$PACKAGE_NAME" && uv run --no-project python tools/stamp_skill_versions.py && git add uv.lock src/pbikit/skills && uv build'
 
 [tool.semantic_release.commit_parser_options]
 parse_squash_commits = true

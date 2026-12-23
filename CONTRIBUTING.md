@@ -45,8 +45,11 @@ Install the git hooks with `uv run prek install`. Hooks are configured in
 Releases are managed by python-semantic-release (PSR) from Conventional Commits on
 `main`. The project starts at `0.1.0`; `allow_zero_version = false` makes the first
 publication `1.0.0`. Never hand-edit `CHANGELOG.md` or the skill version stamps —
-PSR updates `pyproject.toml`, `CHANGELOG.md`, and both `metadata.pbikit.*` versions
-in all four `SKILL.md` files during a release.
+PSR updates `pyproject.toml` and `CHANGELOG.md`, and its release `build_command`
+runs `tools/stamp_skill_versions.py` to rewrite both `metadata.pbikit.*` versions
+in all four `SKILL.md` files before staging `uv.lock` and the skill files. PSR's
+`version_variables` cannot stamp that YAML frontmatter reliably, so the script owns
+those stamps and its contract tests cover it.
 
 Release publication is gated by the repository variable
 `PBIKIT_RELEASES_ENABLED`:

@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
+import subprocess
+import sys
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -14,6 +18,7 @@ from pbikit.skills import parse_frontmatter
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
 DOCS = REPO_ROOT / "docs"
+STAMP_SCRIPT = REPO_ROOT / "tools" / "stamp_skill_versions.py"
 SKILL_NAMES = (
     "pbikit",
     "pbikit-measure-authoring",
@@ -187,7 +192,7 @@ def test_psr_configuration_and_skill_version_stamps_match_locked_contract() -> N
     version = project["version"]
     semantic_release = pyproject["tool"]["semantic_release"]
 
-    assert version == "0.1.0"
+    assert re.fullmatch(r"\d+\.\d+\.\d+", version)
     assert project["requires-python"] == ">=3.14"
     assert project["license"] == "MIT"
     assert project["scripts"] == {"pbikit": "pbikit.cli:main"}
@@ -205,14 +210,11 @@ def test_psr_configuration_and_skill_version_stamps_match_locked_contract() -> N
     assert semantic_release["tag_format"] == "v{version}"
     assert semantic_release["allow_zero_version"] is False
     assert semantic_release["version_toml"] == ["pyproject.toml:project.version"]
-    expected_version_variables = [
-        f"src/pbikit/skills/{name}/SKILL.md:metadata.pbikit.{field}:nf"
-        for name in SKILL_NAMES
-        for field in ("skill-version", "min-cli-version")
-    ]
-    assert semantic_release["version_variables"] == expected_version_variables
+    assert "version_variables" not in semantic_release
     assert semantic_release["build_command"] == (
-        'uv lock --upgrade-package "$PACKAGE_NAME" && git add uv.lock && uv build'
+        'uv lock --upgrade-package "$PACKAGE_NAME" && '
+        "uv run --no-project python tools/stamp_skill_versions.py && "
+        "git add uv.lock src/pbikit/skills && uv build"
     )
     assert semantic_release["commit_parser_options"]["parse_squash_commits"] is True
     assert semantic_release["commit_parser_options"]["ignore_merge_commits"] is True
@@ -243,6 +245,7 @@ def test_required_docs_and_adrs_are_complete_against_the_spec() -> None:
         "LICENSE",
         "docs/adr/0001-lossless-tmdl-document-edits.md",
         "docs/adr/0002-two-narrow-ports-and-tmdl-local-store.md",
+        "docs/agent-evaluation.md",
     )
     for relative in required_files:
         path = REPO_ROOT / relative
@@ -297,3 +300,133 @@ def test_required_docs_and_adrs_are_complete_against_the_spec() -> None:
     assert "lossless" in adr1.lower()
     assert "ModelStore" in adr1 or "ModelStore" in adr2
     assert "DaxAnalyzer" in adr2
+
+
+def test_scripted_agent_evaluation_results_are_recorded() -> None:
+    evaluation = (DOCS / "agent-evaluation.md").read_text(encoding="utf-8")
+
+    for fragment in (
+        "Add measure",
+        "Fix broken reference",
+        "Add relationship",
+        "PASS",
+        "measure add",
+        "measure update",
+        "relationship add",
+        "dax.reference.unknown-table",
+    ):
+        assert fragment in evaluation, fragment
+
+
+def _current_version() -> str:
+    pyproject = _load_pyproject()
+    project = pyproject["project"]
+    assert isinstance(project, dict)
+    return str(project["version"])
+
+
+def _copy_skill_tree(tmp_path: Path, *, version: str) -> Path:
+    root = tmp_path / "release"
+    shutil.copytree(REPO_ROOT / "src" / "pbikit" / "skills", root / "src" / "pbikit" / "skills")
+    (root / "pyproject.toml").write_text(
+        f'[project]\nname = "pbikit"\nversion = "{version}"\n',
+        encoding="utf-8",
+    )
+    return root
+
+
+def _run_stamp_script(
+    root: Path,
+    *,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    run_env = {key: value for key, value in os.environ.items() if key != "NEW_VERSION"}
+    run_env.update(env or {})
+    return subprocess.run(
+        [sys.executable, str(STAMP_SCRIPT), "--root", str(root)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        timeout=60,
+        env=run_env,
+    )
+
+
+def test_stamp_script_updates_both_versions_in_every_bundled_skill(tmp_path: Path) -> None:
+    root = _copy_skill_tree(tmp_path, version="1.2.3")
+    before = {
+        name: (root / "src" / "pbikit" / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+        for name in SKILL_NAMES
+    }
+
+    result = _run_stamp_script(root)
+
+    assert result.returncode == 0
+    assert result.stderr == ""
+    assert f"skill versions at 1.2.3: {len(SKILL_NAMES)} of {len(SKILL_NAMES)} files updated" in (
+        result.stdout
+    )
+    for name, original in before.items():
+        path = root / "src" / "pbikit" / "skills" / name / "SKILL.md"
+        stamped = path.read_text(encoding="utf-8")
+        assert '  pbikit.skill-version: "1.2.3"' in stamped
+        assert '  pbikit.min-cli-version: "1.2.3"' in stamped
+        parsed = parse_frontmatter(stamped)
+        assert parsed.issues == ()
+        assert parsed.model is not None
+        assert parsed.model.metadata == {
+            "pbikit.skill-version": "1.2.3",
+            "pbikit.min-cli-version": "1.2.3",
+        }
+        expected = original.replace(
+            f'  pbikit.skill-version: "{_current_version()}"', '  pbikit.skill-version: "1.2.3"'
+        )
+        expected = expected.replace(
+            f'  pbikit.min-cli-version: "{_current_version()}"',
+            '  pbikit.min-cli-version: "1.2.3"',
+        )
+        assert stamped == expected
+
+    rerun = _run_stamp_script(root)
+    assert rerun.returncode == 0
+    assert "0 of 4 files updated" in rerun.stdout
+    for name, original in before.items():
+        path = root / "src" / "pbikit" / "skills" / name / "SKILL.md"
+        assert path.read_text(encoding="utf-8") != original
+
+
+def test_stamp_script_prefers_the_release_version_environment_variable(tmp_path: Path) -> None:
+    root = _copy_skill_tree(tmp_path, version="0.9.9")
+
+    result = _run_stamp_script(root, env={"NEW_VERSION": "4.5.6"})
+
+    assert result.returncode == 0
+    assert "skill versions at 4.5.6: 4 of 4 files updated" in result.stdout
+    for name in SKILL_NAMES:
+        stamped = (root / "src" / "pbikit" / "skills" / name / "SKILL.md").read_text(
+            encoding="utf-8"
+        )
+        assert '  pbikit.skill-version: "4.5.6"' in stamped
+        assert '  pbikit.min-cli-version: "4.5.6"' in stamped
+
+
+def test_stamp_script_refuses_a_skill_with_missing_version_stamps(tmp_path: Path) -> None:
+    root = _copy_skill_tree(tmp_path, version="1.2.3")
+    broken = root / "src" / "pbikit" / "skills" / "pbikit" / "SKILL.md"
+    broken.write_text(
+        broken.read_text(encoding="utf-8").replace(
+            f'  pbikit.skill-version: "{_current_version()}"\n', ""
+        ),
+        encoding="utf-8",
+    )
+
+    result = _run_stamp_script(root)
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert result.stderr.startswith("error: expected 2 version stamps")
+    untouched = root / "src" / "pbikit" / "skills" / "pbikit-model-editing" / "SKILL.md"
+    assert f'  pbikit.skill-version: "{_current_version()}"' in untouched.read_text(
+        encoding="utf-8"
+    )
