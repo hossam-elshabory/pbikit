@@ -19,9 +19,17 @@ from pdikit.application.tmdl_edit import (
     apply_line_edits,
     line_index_for_offset,
 )
+from pdikit.application.tmdl_nodes import (
+    bool_property_value,
+    child_line_range,
+    description_lines_range,
+    find_flag,
+    header_line_index,
+    properties_insertion_anchor,
+    unresolved_span_error,
+)
 from pdikit.domain.change_plan import ChangePlan, FileChange, PlannedChange, PlanTarget
 from pdikit.domain.dax import is_effectively_empty_dax
-from pdikit.domain.document import NodeKind
 from pdikit.domain.tmdl_render import (
     expression_form_and_lines,
     normalize_expression_text,
@@ -134,30 +142,6 @@ def validate_measure_update_request(request: MeasureUpdateRequest) -> tuple[str,
     return clear_fields
 
 
-def _header_line_index(document: TmdlDocument, node: TmdlNode) -> int:
-    if node.description is not None:
-        description_end = line_index_for_offset(document, node.description.span.end)
-        header_index = description_end + 1
-        if header_index >= len(document.lines):
-            raise _unresolved_span_error()
-    else:
-        header_index = line_index_for_offset(document, node.span.start)
-    line = document.lines[header_index]
-    raw_text = document.text[line.start + len(line.indent) : line.content_end]
-    expected = node.raw_text or ""
-    if raw_text != expected:
-        raise _unresolved_span_error()
-    return header_index
-
-
-def _unresolved_span_error() -> PlanRefusedError:
-    return PlanRefusedError(
-        code="validation.failed",
-        message="The target declaration span could not be resolved to one source line.",
-        hint="Repair the target declaration and retry the mutation.",
-    )
-
-
 def _expression_end_line_index(
     document: TmdlDocument,
     node: TmdlNode,
@@ -186,49 +170,10 @@ def _equals_offset(document: TmdlDocument, node: TmdlNode, header_index: int) ->
     return None
 
 
-def _description_lines_range(document: TmdlDocument, node: TmdlNode) -> tuple[int, int]:
-    description = node.description
-    if description is None:
-        raise _unresolved_span_error()
-    return (
-        line_index_for_offset(document, description.span.start),
-        line_index_for_offset(document, description.span.end),
-    )
-
-
-def _child_line_range(document: TmdlDocument, child: TmdlNode) -> tuple[int, int]:
-    start = line_index_for_offset(document, child.span.start)
-    end = line_index_for_offset(document, child.full_span.end)
-    if end < start:
-        raise _unresolved_span_error()
-    return start, end
-
-
-def _find_flag(node: TmdlNode, key: str) -> TmdlNode | None:
-    wanted = key.casefold()
-    return next(
-        (
-            child
-            for child in node.children
-            if child.kind is NodeKind.FLAG
-            and child.property_key is not None
-            and child.property_key.casefold() == wanted
-        ),
-        None,
-    )
-
-
-def _bool_property_value(prop: TmdlNode) -> bool:
-    raw = (prop.value or "").strip().casefold()
-    if raw in {"true", "1", "yes"}:
-        return True
-    return raw not in {"false", "0", "no"}
-
-
 def _property_update_line(
     document: TmdlDocument, prop: TmdlNode, value: str
 ) -> tuple[int, int, str]:
-    start, end = _child_line_range(document, prop)
+    start, end = child_line_range(document, prop)
     line = document.lines[start]
     token_start = line.start + len(line.indent)
     key_raw = prop.property_key_raw or prop.property_key or ""
@@ -240,24 +185,6 @@ def _property_update_line(
     else:
         prefix = f"{line.indent}{key_raw}{prop.delimiter or ':'}"
     return start, end, f"{prefix} {quote_text(value)}"
-
-
-def _properties_insertion_anchor(
-    document: TmdlDocument,
-    node: TmdlNode,
-    expression_end_index: int,
-) -> int:
-    anchor_child = next(
-        (
-            child
-            for child in reversed(node.children)
-            if child.kind in {NodeKind.PROPERTY, NodeKind.FLAG}
-        ),
-        None,
-    )
-    if anchor_child is None:
-        return expression_end_index
-    return line_index_for_offset(document, anchor_child.full_span.end)
 
 
 @dataclass(slots=True)
@@ -280,7 +207,7 @@ class _UpdateEdits:
             if self.node.expression is None and equals_offset is None:
                 return
             if equals_offset is None:
-                raise _unresolved_span_error()
+                raise unresolved_span_error()
             prefix = self.document.text[line.start : equals_offset].rstrip(" \t")
             self.replacements.append(
                 LineReplacement(self.header_index, self.expression_end_index, (prefix,))
@@ -319,13 +246,13 @@ class _UpdateEdits:
                 return
             rendered = render_description(desired, self.declaration_indent)
             if self.node.description is not None:
-                start, end = _description_lines_range(self.document, self.node)
+                start, end = description_lines_range(self.document, self.node)
                 self.replacements.append(LineReplacement(start, end, rendered))
             else:
                 self.insertions.append(LineInsertion(self.header_index, rendered))
             return
         if clear and self.node.description is not None:
-            start, end = _description_lines_range(self.document, self.node)
+            start, end = description_lines_range(self.document, self.node)
             self.replacements.append(LineReplacement(start, end, ()))
 
     def add_text_property(
@@ -346,22 +273,22 @@ class _UpdateEdits:
             self.new_properties.append(f"{self.property_indent}{canonical_key}: {quoted}")
             return
         if clear and prop is not None:
-            start, end = _child_line_range(self.document, prop)
+            start, end = child_line_range(self.document, prop)
             self.replacements.append(LineReplacement(start, end, ()))
 
     def add_hidden(self, *, desired: bool | None, clear: bool) -> None:
         prop = self.node.find_property("isHidden")
-        flag = _find_flag(self.node, "isHidden")
+        flag = find_flag(self.node, "isHidden")
         if desired is None:
             if clear:
                 self._remove_hidden(prop, flag)
             return
-        current = _bool_property_value(prop) if prop is not None else flag is not None
+        current = bool_property_value(prop) if prop is not None else flag is not None
         if desired == current:
             return
         if desired:
             if prop is not None:
-                start, end = _child_line_range(self.document, prop)
+                start, end = child_line_range(self.document, prop)
                 line = self.document.lines[start]
                 key_raw = prop.property_key_raw or "isHidden"
                 self.replacements.append(LineReplacement(start, end, (f"{line.indent}{key_raw}",)))
@@ -373,13 +300,13 @@ class _UpdateEdits:
     def _remove_hidden(self, prop: TmdlNode | None, flag: TmdlNode | None) -> None:
         for child in (prop, flag):
             if child is not None:
-                start, end = _child_line_range(self.document, child)
+                start, end = child_line_range(self.document, child)
                 self.replacements.append(LineReplacement(start, end, ()))
 
     def finish(self) -> None:
         if not self.new_properties:
             return
-        anchor = _properties_insertion_anchor(
+        anchor = properties_insertion_anchor(
             self.document,
             self.node,
             self.expression_end_index,
@@ -477,7 +404,7 @@ def update_measure_plan(
     document = target.site.document
     node = target.site.node
     normalized_expression = _normalize_update_expression(request.expression)
-    header_index = _header_line_index(document, node)
+    header_index = header_line_index(document, node)
     header_line = document.lines[header_index]
     unit = indent_unit(document)
     expression_end_index = _expression_end_line_index(document, node, header_index)
@@ -570,7 +497,7 @@ def delete_measure_plan(
     start_line = line_index_for_offset(document, node.span.start)
     end_line = line_index_for_offset(document, node.full_span.end)
     if end_line < start_line:
-        raise _unresolved_span_error()
+        raise unresolved_span_error()
     previous_index = start_line - 1
     next_index = end_line + 1
     if (
