@@ -1,0 +1,8 @@
+/// Fiscal calendar helpers.
+function 'Fiscal Year' = ```
+	VAR currentDate = MAX('Date'[Date])
+	RETURN IF(MONTH(currentDate) >= 7, YEAR(currentDate) + 1, YEAR(currentDate))
+	```
+	lineageTag: 33333333-bbbb-4bbb-8bbb-333333333333
+
+	extendedProperty Description = "Returns the fiscal year for the selected date."

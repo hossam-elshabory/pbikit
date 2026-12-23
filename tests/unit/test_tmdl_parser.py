@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
@@ -281,3 +282,25 @@ def test_utf16_without_bom_is_rejected_as_unsupported_encoding() -> None:
     ids = [item.id for item in parsed.diagnostics]
     assert ids == ["tmdl.encoding.unsupported"]
     assert parsed.document.to_bytes() == b""
+
+
+def test_large_generated_document_and_8kb_line_fixture_scan_under_generous_guard() -> None:
+    lines = ["table Large"]
+    for index in range(1500):
+        lines.extend((f"\tcolumn Column{index}", "\t\tdataType: string"))
+    large_data = ("\n".join(lines) + "\n").encode("utf-8")
+    large_line = (SNIPPET_DIR / "valid_unicode_large_line.tmdl").read_bytes()
+
+    started = time.perf_counter()
+    large = read_tmdl(DocumentId("tables/Large.tmdl"), large_data)
+    long_line = read_tmdl(DocumentId("tables/Unicode.tmdl"), large_line)
+    elapsed = time.perf_counter() - started
+
+    assert not [item for item in large.diagnostics if item.severity is Severity.ERROR]
+    assert len(large.document.top_level_declarations()) == 1
+    assert large.document.to_bytes() == large_data
+    assert not [item for item in long_line.diagnostics if item.severity is Severity.ERROR]
+    assert long_line.document.to_bytes() == large_line
+    assert max(len(line) for line in large_line.splitlines()) >= 8192
+    assert len(large_data.splitlines()) == 3001
+    assert elapsed < 1.5, f"large TMDL scan took {elapsed:.3f}s"

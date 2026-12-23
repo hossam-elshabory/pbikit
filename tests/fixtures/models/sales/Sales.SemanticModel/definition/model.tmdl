@@ -10,6 +10,7 @@ annotation PBI_QueryOrder = ["Sales","Product","Date"]
 ref table Sales
 ref table Product
 ref table Date
+ref table 'Time Intelligence'
 
 ref cultureInfo en-US
 ref role StoreRole

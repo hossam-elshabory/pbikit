@@ -81,23 +81,25 @@ def test_inspect_json_summary_exposes_documented_model_facts(model_copy: Path) -
     assert data["model"]["documents"] == [
         "model.tmdl",
         "relationships.tmdl",
+        "functions.tmdl",
         "tables/Sales.tmdl",
         "tables/Product.tmdl",
         "tables/Date.tmdl",
+        "tables/Time Intelligence.tmdl",
         "cultures/en-US.tmdl",
         "roles/StoreRole.tmdl",
         "perspectives/SalesPerspective.tmdl",
     ]
     assert data["counts"] == {
-        "tables": 3,
-        "columns": 11,
+        "tables": 4,
+        "columns": 12,
         "measures": 4,
         "relationships": 2,
-        "read_only_objects": 7,
-        "documents": 8,
+        "read_only_objects": 8,
+        "documents": 10,
     }
     tables = {table["name"]: table for table in data["tables"]}
-    assert set(tables) == {"Sales", "Product", "Date"}
+    assert set(tables) == {"Sales", "Product", "Date", "Time Intelligence"}
     assert tables["Sales"]["description"] == "Fact table for sales transactions."
     assert tables["Sales"]["column_count"] == 5
     assert tables["Sales"]["measure_count"] == 3
@@ -145,6 +147,19 @@ def test_inspect_json_summary_exposes_documented_model_facts(model_copy: Path) -
     assert data["diagnostics"][0]["location"]["file"] == "tables/Sales.tmdl"
     assert payload["warnings"] == data["diagnostics"]
     assert set(data["diagnostics"][0]) == DIAGNOSTIC_KEYS
+
+
+def test_inspect_json_summary_includes_calculation_group_table(model_copy: Path) -> None:
+    result = _invoke("--model", str(model_copy), "--json")
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    tables = {table["name"]: table for table in payload["data"]["tables"]}
+
+    time_intelligence = tables["Time Intelligence"]
+    assert time_intelligence["description"] == "Time intelligence calculation group."
+    assert time_intelligence["column_count"] == 1
+    assert time_intelligence["measure_count"] == 0
+    assert time_intelligence["document"] == "tables/Time Intelligence.tmdl"
 
 
 def test_inspect_json_details_exposes_columns_measures_and_properties(
@@ -229,13 +244,14 @@ def test_inspect_human_summary_renders_rich_tables_and_warnings_on_stderr(
     assert result.exit_code == 0, result.output
     assert "Model: Sales" in result.stdout
     assert "Culture: en-US" in result.stdout
-    assert "Documents: 8" in result.stdout
+    assert "Documents: 10" in result.stdout
     assert "Tables" in result.stdout
     assert "Relationships" in result.stdout
     assert "Read-only objects" in result.stdout
     assert "Sales" in result.stdout
     assert "Product" in result.stdout
     assert "Date" in result.stdout
+    assert "Time Intelligence" in result.stdout
     assert "oneDirection" in result.stdout
     assert "Data type" not in result.stdout
     assert "\x1b[" not in result.stdout

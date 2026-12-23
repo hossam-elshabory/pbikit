@@ -1,0 +1,15 @@
+/// Time intelligence calculation group.
+table 'Time Intelligence'
+
+	calculationGroup
+		precedence: 10
+		calculationItem Current = SELECTEDMEASURE()
+		calculationItem YTD = TOTALYTD(SELECTEDMEASURE(), 'Date'[Date])
+
+	column Name
+		dataType: string
+		isKey
+		sourceColumn: Name
+
+	partition 'Time Intelligence' = calculationGroup
+		mode: import
