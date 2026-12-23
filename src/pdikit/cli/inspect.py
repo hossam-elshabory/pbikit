@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from io import StringIO
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import click
-from rich.console import Console
 from rich.table import Table as RichTable
 
 from pdikit.adapters.tmdl.discovery import discover_model
@@ -20,6 +18,7 @@ from pdikit.cli.render import (
     envelope_success,
     format_envelope_json,
     format_human_diagnostic,
+    render_rich,
 )
 from pdikit.errors import PdikitError
 
@@ -186,21 +185,6 @@ def build_inspect_payload(
     return payload
 
 
-def _render_console(renderables: list[RichTable | str]) -> str:
-    buffer = StringIO()
-    console = Console(
-        file=buffer,
-        force_terminal=False,
-        color_system=None,
-        no_color=True,
-        width=200,
-        soft_wrap=False,
-    )
-    for renderable in renderables:
-        console.print(renderable)
-    return buffer.getvalue()
-
-
 def _rich_table(title: str, headings: Sequence[str], rows: Iterable[Sequence[str]]) -> RichTable:
     table = RichTable(title=title)
     for heading in headings:
@@ -332,7 +316,7 @@ def render_inspect_human(
     if mode is InspectMode.DETAILS:
         renderables.extend([_columns_table(loaded), _measures_table(loaded)])
     renderables.extend([_relationships_table(loaded), _read_only_table(loaded)])
-    return _render_console(renderables)
+    return render_rich(renderables)
 
 
 def _inspect(model_path: Path | None, *, mode: InspectMode, json_output: bool) -> None:

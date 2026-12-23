@@ -30,6 +30,10 @@ _NAME_PATTERN = r"^[a-z0-9]+(-[a-z0-9]+)*$"
 _MISSING_DELIMITER = "SKILL.md must start with a '---' YAML frontmatter delimiter."
 _UNCLOSED_DELIMITER = "SKILL.md has an unclosed YAML frontmatter delimiter."
 _START_HINT = "Add a '---' frontmatter block at the top of SKILL.md and close it with '---'."
+_UNKNOWN_FIELD_HINT = (
+    "Use only Agent Skills spec fields: name, description, license, compatibility, "
+    "metadata, allowed-tools."
+)
 _FIELD_HINTS = {
     "name": "Use 1-64 lowercase ASCII letters, digits, and single hyphens.",
     "description": "Describe what the skill does and when to use it in 1-1024 characters.",
@@ -47,7 +51,6 @@ class SkillFrontmatter(BaseModel):
         extra="forbid",
         frozen=True,
         strict=True,
-        populate_by_name=True,
     )
 
     name: str = Field(min_length=1, max_length=64, pattern=_NAME_PATTERN)
@@ -124,8 +127,12 @@ def _issue_from_validation_error(exc: ValidationError) -> tuple[FrontmatterIssue
     for error in exc.errors():
         location = error["loc"]
         field = ".".join(str(part) for part in location) if location else None
-        message = error["msg"]
-        hint = _field_hint(field) if field is not None else None
+        if error["type"] == "extra_forbidden":
+            message = f"Unknown frontmatter field '{field or ''}'."
+            hint = _UNKNOWN_FIELD_HINT
+        else:
+            message = error["msg"]
+            hint = _field_hint(field) if field is not None else None
         issues.append(FrontmatterIssue(field=field, message=message, hint=hint))
     return tuple(issues)
 
@@ -149,35 +156,34 @@ def _split_frontmatter(
     return yaml_text, body, None
 
 
+def _duplicate_field_issue(duplicate: str) -> FrontmatterIssue:
+    return FrontmatterIssue(
+        field=duplicate,
+        message=f"Duplicate frontmatter field '{duplicate}'.",
+        hint="Keep one value per frontmatter field.",
+    )
+
+
 def _parse_yaml_mapping(
     yaml_text: str,
-) -> tuple[dict[object, object] | None, list[FrontmatterIssue]]:
+) -> tuple[object | None, list[FrontmatterIssue]]:
+    loader = yaml.SafeLoader(yaml_text)
+    duplicates: tuple[str, ...] = ()
     try:
-        node = yaml.compose(yaml_text, Loader=yaml.SafeLoader)
+        node = loader.get_single_node()
+        if node is not None:
+            duplicates = _duplicate_keys(node)
+        loaded: object = loader.construct_document(node) if node is not None else None
     except yaml.YAMLError as exc:
         issue = FrontmatterIssue(
             field=None,
             message=_yaml_error_message(exc),
             hint="Fix the YAML syntax in the frontmatter block.",
         )
-        return None, [issue]
-    issues: list[FrontmatterIssue] = [
-        FrontmatterIssue(
-            field=duplicate,
-            message=f"Duplicate frontmatter field '{duplicate}'.",
-            hint="Keep one value per frontmatter field.",
-        )
-        for duplicate in (_duplicate_keys(node) if node is not None else ())
-    ]
-    try:
-        loaded: object = yaml.safe_load(yaml_text)
-    except yaml.YAMLError as exc:
-        issue = FrontmatterIssue(
-            field=None,
-            message=_yaml_error_message(exc),
-            hint="Fix the YAML syntax in the frontmatter block.",
-        )
-        return None, [*issues, issue]
+        return None, [*(_duplicate_field_issue(item) for item in duplicates), issue]
+    finally:
+        loader.dispose()
+    issues = [_duplicate_field_issue(item) for item in duplicates]
     if not isinstance(loaded, dict):
         issue = FrontmatterIssue(
             field=None,
@@ -185,38 +191,17 @@ def _parse_yaml_mapping(
             hint="Define fields such as name and description in a YAML mapping.",
         )
         return None, [*issues, issue]
-    mapping: dict[object, object] = dict(loaded.items())
-    return mapping, issues
+    return loaded, issues
 
 
 def _validate_mapping(
-    raw: dict[object, object],
+    raw: object,
 ) -> tuple[SkillFrontmatter | None, list[FrontmatterIssue]]:
-    issues: list[FrontmatterIssue] = []
-    known: dict[str, object] = {}
-    for key, value in raw.items():
-        if not isinstance(key, str) or key not in ALLOWED_FRONTMATTER_KEYS:
-            key_name = str(key)
-            issues.append(
-                FrontmatterIssue(
-                    field=key_name,
-                    message=f"Unknown frontmatter field '{key_name}'.",
-                    hint=(
-                        "Use only Agent Skills spec fields: name, description, license, "
-                        "compatibility, metadata, allowed-tools."
-                    ),
-                )
-            )
-            continue
-        known[key] = value
     try:
-        model = SkillFrontmatter.model_validate(known)
+        model = SkillFrontmatter.model_validate(raw)
     except ValidationError as exc:
-        issues.extend(_issue_from_validation_error(exc))
-        model = None
-    if issues:
-        return None, issues
-    return model, issues
+        return None, list(_issue_from_validation_error(exc))
+    return model, []
 
 
 def parse_frontmatter(text: str) -> ParsedFrontmatter:

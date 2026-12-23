@@ -5,7 +5,8 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from pdikit.skills.frontmatter import SkillFrontmatter, parse_frontmatter
+import pdikit
+from pdikit.skills import SkillFrontmatter, parse_frontmatter
 
 
 def test_frontmatter_model_accepts_spec_fields_and_metadata_strings() -> None:
@@ -15,12 +16,12 @@ def test_frontmatter_model_accepts_spec_fields_and_metadata_strings() -> None:
             "description": "Demo description.",
             "license": "MIT",
             "compatibility": "Requires the pdikit CLI.",
-            "metadata": {"pdikit.skill-version": "0.1.0"},
+            "metadata": {"pdikit.skill-version": pdikit.__version__},
         }
     )
 
     assert model.name == "demo-skill"
-    assert model.metadata == {"pdikit.skill-version": "0.1.0"}
+    assert model.metadata == {"pdikit.skill-version": pdikit.__version__}
 
 
 @pytest.mark.parametrize(
@@ -35,7 +36,7 @@ def test_frontmatter_model_accepts_spec_fields_and_metadata_strings() -> None:
         {"name": "demo", "description": "x", "compatibility": "x" * 501},
         {"name": "demo", "description": "x", "license": 123},
         {"name": "demo", "description": "x", "metadata": {"version": 1}},
-        {"name": "demo", "description": "x", "version": "0.1.0"},
+        {"name": "demo", "description": "x", "version": pdikit.__version__},
     ],
 )
 def test_frontmatter_model_rejects_invalid_fields(payload: dict[str, object]) -> None:
@@ -43,7 +44,7 @@ def test_frontmatter_model_rejects_invalid_fields(payload: dict[str, object]) ->
         SkillFrontmatter.model_validate(payload)
 
 
-def test_parse_frontmatter_resolves_folded_description_and_keeps_body() -> None:
+def test_parse_frontmatter_resolves_folded_description() -> None:
     text = (
         "---\n"
         "name: demo\n"
@@ -60,17 +61,32 @@ def test_parse_frontmatter_resolves_folded_description_and_keeps_body() -> None:
     assert parsed.issues == ()
     assert parsed.model is not None
     assert parsed.model.description == "A folded description that spans two source lines.\n"
+
+
+def test_parse_frontmatter_keeps_markdown_body() -> None:
+    text = "---\nname: demo\ndescription: Demo description.\n---\n# Body\n"
+
+    parsed = parse_frontmatter(text)
+
     assert parsed.body == "# Body\n"
 
 
-def test_parse_frontmatter_reports_missing_unclosed_and_duplicate_fields() -> None:
-    missing = parse_frontmatter("# No frontmatter\n")
-    unclosed = parse_frontmatter("---\nname: demo\ndescription: x\n")
-    duplicate = parse_frontmatter("---\nname: demo\nname: other\ndescription: x\n---\nBody\n")
+def test_parse_frontmatter_reports_missing_delimiters() -> None:
+    parsed = parse_frontmatter("# No frontmatter\n")
 
-    assert missing.model is None
-    assert missing.issues[0].message.startswith("SKILL.md must start")
-    assert unclosed.model is None
-    assert unclosed.issues[0].message.startswith("SKILL.md has an unclosed")
-    assert duplicate.model is None
-    assert any("Duplicate frontmatter field" in issue.message for issue in duplicate.issues)
+    assert parsed.model is None
+    assert parsed.issues[0].message.startswith("SKILL.md must start")
+
+
+def test_parse_frontmatter_reports_unclosed_frontmatter() -> None:
+    parsed = parse_frontmatter("---\nname: demo\ndescription: x\n")
+
+    assert parsed.model is None
+    assert parsed.issues[0].message.startswith("SKILL.md has an unclosed")
+
+
+def test_parse_frontmatter_reports_duplicate_fields() -> None:
+    parsed = parse_frontmatter("---\nname: demo\nname: other\ndescription: x\n---\nBody\n")
+
+    assert parsed.model is None
+    assert any("Duplicate frontmatter field" in issue.message for issue in parsed.issues)

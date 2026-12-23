@@ -39,8 +39,11 @@ diagnostics in source order, and confirm a clean result.
 
 ## Hard errors versus warnings
 
-- Hard errors block edits at the model boundary and fail validation; resolve all of them
-  before treating a model as usable.
+- Hard errors fail validation and must be resolved before treating a model as usable.
+  Mutations fail closed on load-blocking syntax or encoding errors anywhere in the model
+  and on any newly introduced hard error. Unrelated pre-existing hard domain errors do
+  not block an edit; the mutation result surfaces them as warnings with `details`
+  recording `original_severity` as `error`.
 - Advisory warnings preserve legacy or questionable content; they do not fail
   validation, but read them and fix the ones that indicate real intent, such as dangling
   references or empty expressions.

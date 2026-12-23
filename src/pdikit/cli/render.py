@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from io import StringIO
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, JsonValue
+from rich.console import Console
 
 from pdikit.contract import Diagnostic, Envelope, Error
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
+    from rich.table import Table as RichTable
 
 __all__ = [
     "envelope_failure",
@@ -18,7 +22,11 @@ __all__ = [
     "format_envelope_json",
     "format_human_diagnostic",
     "format_human_error",
+    "pluralize",
+    "render_rich",
 ]
+
+_RICH_WIDTH = 400
 
 
 def _to_json_value(value: object) -> JsonValue:
@@ -104,3 +112,24 @@ def format_human_error(error: Error) -> str:
     if error.diagnostics is not None and len(error.diagnostics) > 0:
         lines.extend(format_human_diagnostic(diagnostic) for diagnostic in error.diagnostics)
     return "\n".join(lines)
+
+
+def pluralize(count: int, singular: str, plural: str) -> str:
+    """Return the singular or plural noun for a count."""
+    return singular if count == 1 else plural
+
+
+def render_rich(renderables: Sequence[RichTable | str]) -> str:
+    """Render Rich tables or text deterministically without terminal control."""
+    buffer = StringIO()
+    console = Console(
+        file=buffer,
+        force_terminal=False,
+        color_system=None,
+        no_color=True,
+        width=_RICH_WIDTH,
+        soft_wrap=False,
+    )
+    for renderable in renderables:
+        console.print(renderable)
+    return buffer.getvalue()

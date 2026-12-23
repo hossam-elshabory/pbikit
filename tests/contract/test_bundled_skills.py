@@ -16,6 +16,8 @@ from click.testing import CliRunner
 
 import pdikit
 from pdikit.cli import cli
+from pdikit.cli.mutation_output import MUTATION_PAYLOAD_KEYS
+from pdikit.cli.validate import build_validate_payload
 from pdikit.codes import CODE_REGISTRY, is_registered_code
 from pdikit.contract import (
     Diagnostic,
@@ -28,34 +30,13 @@ from pdikit.contract import (
     PlanTarget,
     Position,
 )
-from pdikit.skills.frontmatter import parse_frontmatter
-from pdikit.skills.validator import MAX_FILE_CHARS, MAX_FILE_LINES
+from pdikit.skills import MAX_FILE_CHARS, MAX_FILE_LINES, parse_frontmatter
 
 if TYPE_CHECKING:
     from importlib.resources.abc import Traversable
 
     import pytest
 
-LOCKED_DESCRIPTIONS = {
-    "pdikit": (
-        "Author a local Power BI TMDL semantic model with the pdikit CLI: locate and inspect "
-        "the model, plan edits, apply, and validate. Routes to the measure-authoring, "
-        "model-editing, and model-validation skills and states the shared dry-run, JSON, and "
-        "exit-code contract."
-    ),
-    "pdikit-measure-authoring": (
-        "Add, update, or delete DAX measures in a pdikit semantic model: author expressions, "
-        "format strings, descriptions, and display folders, then validate measure references."
-    ),
-    "pdikit-model-editing": (
-        "Add, update, or delete tables, columns, and relationships in a pdikit semantic model, "
-        "including data types, sort-by columns, cardinality, and model.tmdl ref synchronization."
-    ),
-    "pdikit-model-validation": (
-        "Validate a pdikit semantic model, interpret TMDL and DAX diagnostics, fix hard errors "
-        "and advisory warnings, and confirm a clean validation result."
-    ),
-}
 EXPECTED_REFERENCES = {
     "pdikit": "references/contract.md",
     "pdikit-measure-authoring": "references/measure-pitfalls.md",
@@ -71,27 +52,33 @@ FILE_EXTENSIONS = {".md", ".tmdl", ".py", ".json", ".yaml", ".yml", ".txt"}
 SALES_MODEL = (
     Path(__file__).resolve().parents[1] / "fixtures" / "models" / "sales" / "Sales.SemanticModel"
 )
+VERSION = pdikit.__version__
 
-_ENVELOPE_FIELD_PATHS = {
-    *(f"envelope.{name}" for name in Envelope.model_fields),
-    *(f"error.{name}" for name in Error.model_fields),
-    *(f"diagnostic.{name}" for name in Diagnostic.model_fields),
-    *(f"location.{name}" for name in Location.model_fields),
-    *(f"position.{name}" for name in Position.model_fields),
-    *(f"plan.{name}" for name in Plan.model_fields),
-    *(f"change.{name}" for name in PlannedChange.model_fields),
-    *(f"target.{name}" for name in PlanTarget.model_fields),
-    *(f"file.{name}" for name in FileChangeSummary.model_fields),
-    *(name for name in Envelope.model_fields),
-    *(name for name in Error.model_fields),
-    *(name for name in Diagnostic.model_fields),
-    *(name for name in Location.model_fields),
-    *(name for name in Position.model_fields),
-    *(name for name in Plan.model_fields),
-    *(name for name in PlannedChange.model_fields),
-    *(name for name in PlanTarget.model_fields),
-    *(name for name in FileChangeSummary.model_fields),
+_ENVELOPE_MODELS = {
+    "envelope": Envelope,
+    "error": Error,
+    "diagnostic": Diagnostic,
+    "location": Location,
+    "position": Position,
+    "plan": Plan,
+    "change": PlannedChange,
+    "target": PlanTarget,
+    "file": FileChangeSummary,
 }
+_PAYLOAD_FIELD_PATHS = {
+    *(f"data.{field}" for field in build_validate_payload(0)),
+    *(f"data.{field}" for field in MUTATION_PAYLOAD_KEYS),
+    *(f"data.plan.{field}" for field in Plan.model_fields),
+}
+_ENVELOPE_FIELD_PATHS = {
+    path
+    for prefix, model in _ENVELOPE_MODELS.items()
+    for field_name in model.model_fields
+    for path in (field_name, f"{prefix}.{field_name}")
+} | _PAYLOAD_FIELD_PATHS
+
+_DOTTED_TOKEN = re.compile(r"[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)+")
+_INLINE_CODE_SPAN = re.compile(r"`([^`]+)`", re.DOTALL)
 
 
 def _skill_directories() -> tuple[Traversable, ...]:
@@ -124,12 +111,27 @@ def _all_markdown_files() -> dict[str, str]:
     return texts
 
 
+def _strip_fenced_code(text: str) -> str:
+    lines: list[str] = []
+    fence: str | None = None
+    for line in text.splitlines():
+        stripped = line.lstrip()
+        if fence is None:
+            if stripped.startswith(("```", "~~~")):
+                fence = stripped[:3]
+                continue
+            lines.append(line)
+        elif stripped.startswith(fence):
+            fence = None
+    return "\n".join(lines)
+
+
 def _extract_fenced_commands(text: str) -> list[list[str]]:
     commands: list[list[str]] = []
     in_fence = False
     for line in text.splitlines():
         stripped = line.strip()
-        if stripped.startswith("```"):
+        if stripped.startswith(("```", "~~~")):
             in_fence = not in_fence
             continue
         if in_fence and stripped.startswith("pdikit "):
@@ -137,37 +139,61 @@ def _extract_fenced_commands(text: str) -> list[list[str]]:
     return commands
 
 
-def test_bundled_skills_have_exact_locked_catalogue_frontmatter_and_layout() -> None:
+def _extract_inline_commands(text: str) -> list[list[str]]:
+    commands: list[list[str]] = []
+    without_fences = _strip_fenced_code(text)
+    for match in _INLINE_CODE_SPAN.finditer(without_fences):
+        normalized = " ".join(match.group(1).split())
+        if normalized != "pdikit" and not normalized.startswith("pdikit "):
+            continue
+        commands.append(shlex.split(normalized))
+    return commands
+
+
+def test_bundled_skill_directories_match_locked_catalogue(
+    locked_descriptions: dict[str, str],
+) -> None:
     directories = _skill_directories()
 
-    assert [directory.name for directory in directories] == sorted(LOCKED_DESCRIPTIONS)
-    assert pdikit.__version__ == "0.1.0"
+    assert [directory.name for directory in directories] == sorted(locked_descriptions)
 
-    for directory in directories:
+
+def test_bundled_skill_layout_contains_only_expected_markdown_files() -> None:
+    for directory in _skill_directories():
         name = directory.name
         files_map = _relative_files(directory)
         assert set(files_map) == {"SKILL.md", EXPECTED_REFERENCES[name]}
 
-        text = files_map["SKILL.md"].read_text(encoding="utf-8")
+
+def test_bundled_skill_frontmatter_matches_locked_contract(
+    locked_descriptions: dict[str, str],
+) -> None:
+    for directory in _skill_directories():
+        name = directory.name
+        text = _relative_files(directory)["SKILL.md"].read_text(encoding="utf-8")
         parsed = parse_frontmatter(text)
         assert parsed.issues == ()
         assert parsed.model is not None
         model = parsed.model
         assert model.name == name
-        assert model.description == LOCKED_DESCRIPTIONS[name]
+        assert model.description == locked_descriptions[name]
         assert len(model.description) <= 500
         assert model.license == "MIT"
         assert model.compatibility == COMPATIBILITY
         assert model.metadata == {
-            "pdikit.skill-version": "0.1.0",
-            "pdikit.min-cli-version": "0.1.0",
+            "pdikit.skill-version": VERSION,
+            "pdikit.min-cli-version": VERSION,
         }
         assert model.allowed_tools is None
+
+
+def test_bundled_skill_frontmatter_uses_only_spec_keys_and_quoted_versions() -> None:
+    for directory in _skill_directories():
+        text = _relative_files(directory)["SKILL.md"].read_text(encoding="utf-8")
         assert "allowed-tools:" not in text
         assert "disable-model-invocation" not in text
-        assert '  pdikit.skill-version: "0.1.0"' in text
-        assert '  pdikit.min-cli-version: "0.1.0"' in text
-
+        assert f'  pdikit.skill-version: "{VERSION}"' in text
+        assert f'  pdikit.min-cli-version: "{VERSION}"' in text
         raw_frontmatter = yaml.safe_load(text.split("---", maxsplit=2)[1])
         assert isinstance(raw_frontmatter, dict)
         assert set(raw_frontmatter) == {
@@ -177,9 +203,20 @@ def test_bundled_skills_have_exact_locked_catalogue_frontmatter_and_layout() -> 
             "compatibility",
             "metadata",
         }
-        assert "Triggers on:" not in model.description
-        assert "Do NOT trigger" not in model.description
 
+
+def test_bundled_descriptions_avoid_keyword_dump_patterns(
+    locked_descriptions: dict[str, str],
+) -> None:
+    for description in locked_descriptions.values():
+        assert "Triggers on:" not in description
+        assert "Do NOT trigger" not in description
+
+
+def test_bundled_skill_links_reference_file_once_with_guidance() -> None:
+    for directory in _skill_directories():
+        name = directory.name
+        text = _relative_files(directory)["SKILL.md"].read_text(encoding="utf-8")
         reference = EXPECTED_REFERENCES[name]
         link = f"[`{reference}`]({reference})"
         matching_lines = [line for line in text.splitlines() if link in line]
@@ -187,7 +224,10 @@ def test_bundled_skills_have_exact_locked_catalogue_frontmatter_and_layout() -> 
         assert "Read " in matching_lines[0]
         assert " when " in matching_lines[0]
 
-        for resource in files_map.values():
+
+def test_bundled_skill_files_fit_line_and_character_budgets() -> None:
+    for directory in _skill_directories():
+        for resource in _relative_files(directory).values():
             content = resource.read_text(encoding="utf-8")
             assert len(content.splitlines()) <= MAX_FILE_LINES
             assert len(content) <= MAX_FILE_CHARS
@@ -206,20 +246,37 @@ def test_bundled_skill_bodies_restrict_error_ids_to_contract_and_remediation() -
                 text,
             ), f"{relative} unexpectedly mentions error or rule id {code}"
 
-    for relative in sorted(ID_ALLOWED_FILES):
-        text = all_markdown[relative]
+
+def test_skill_docs_reference_only_known_codes_and_json_fields() -> None:
+    for relative, text in _all_markdown_files().items():
         for token in re.findall(r"`([^`\n]+)`", text):
-            if not re.fullmatch(r"[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+", token):
+            if not _DOTTED_TOKEN.fullmatch(token):
                 continue
             if PurePosixPath(token).suffix in FILE_EXTENSIONS:
                 continue
-            if token in _ENVELOPE_FIELD_PATHS:
+            if token in _ENVELOPE_FIELD_PATHS or is_registered_code(token):
                 continue
-            assert is_registered_code(token), f"{relative} has unknown id/field token {token}"
+            message = f"{relative} has unknown id/field token {token}"
+            raise AssertionError(message)
 
 
-def test_documented_workflow_examples_have_commands_in_each_skill() -> None:
-    commands_by_skill: dict[str, list[list[str]]] = {}
+def test_contract_reference_documents_mutation_and_validation_payload_fields() -> None:
+    text = _all_markdown_files()["pdikit/references/contract.md"]
+
+    for field in (
+        "data.plan",
+        "data.applied",
+        "data.changed_files",
+        "data.valid",
+        "data.error_count",
+        "data.warning_count",
+        "plan.changes",
+        "plan.diagnostics",
+    ):
+        assert f"`{field}`" in text
+
+
+def test_each_bundled_skill_documents_fenced_workflow_examples() -> None:
     for skill_dir in _skill_directories():
         skill_commands: list[list[str]] = []
         for relative, resource in _relative_files(skill_dir).items():
@@ -228,8 +285,6 @@ def test_documented_workflow_examples_have_commands_in_each_skill() -> None:
                     _extract_fenced_commands(resource.read_text(encoding="utf-8"))
                 )
         assert skill_commands, f"{skill_dir.name} has no documented pdikit examples"
-        commands_by_skill[skill_dir.name] = skill_commands
-    assert sum(len(items) for items in commands_by_skill.values()) >= 4
 
 
 def _resolve_pdikit_command(argv: list[str]) -> None:
@@ -253,9 +308,13 @@ def _resolve_pdikit_command(argv: list[str]) -> None:
     except click.UsageError as exc:
         message = f"invalid documented command {argv}: {exc}"
         raise AssertionError(message) from exc
+    except click.exceptions.Exit as exc:
+        if exc.exit_code != 0:
+            message = f"documented command exited with {exc.exit_code}: {argv}"
+            raise AssertionError(message) from exc
 
 
-def test_documented_workflow_examples_resolve_against_live_click_tree() -> None:
+def test_documented_fenced_commands_resolve_against_live_click_tree() -> None:
     commands = [
         command
         for text in _all_markdown_files().values()
@@ -263,6 +322,19 @@ def test_documented_workflow_examples_resolve_against_live_click_tree() -> None:
     ]
 
     assert commands
+    for argv in commands:
+        _resolve_pdikit_command(argv)
+
+
+def test_documented_inline_commands_resolve_against_live_click_tree() -> None:
+    commands = [
+        command
+        for text in _all_markdown_files().values()
+        for command in _extract_inline_commands(text)
+    ]
+
+    assert commands
+    assert ["pdikit", "model", "inspect", "--details", "--json"] in commands
     for argv in commands:
         _resolve_pdikit_command(argv)
 

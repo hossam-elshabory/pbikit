@@ -2,126 +2,194 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
-from pdikit.skills.validator import (
+import pdikit
+import pdikit.skills.validator as validator_module
+from pdikit.skills import (
+    BUNDLED_SKILL_NAMES,
+    SkillIssue,
+    SkillScope,
+    SkillValidationError,
+    bundled_skill_scope,
+    list_bundled_skills,
     validate_bundled_skills,
     validate_external_skills,
     validate_skill_directory,
 )
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 COMPATIBILITY = "Requires the pdikit CLI on PATH; operates offline on local TMDL semantic models."
+VERSION = pdikit.__version__
 
 
 def _frontmatter(name: str, *, description: str = "Valid skill description.") -> str:
     return f"---\nname: {name}\ndescription: {description}\nlicense: MIT\n---\n"
 
 
-def _bundled_frontmatter(name: str, *, version: str = "0.1.0") -> str:
+def _bundled_frontmatter(  # noqa: PLR0913 - test helper mirrors frontmatter fields
+    name: str,
+    *,
+    version: str | None = None,
+    description: str = "Valid bundled skill description.",
+    license_value: str = "MIT",
+    compatibility: str = COMPATIBILITY,
+    extra: str = "",
+) -> str:
+    metadata_version = VERSION if version is None else version
     return (
         "---\n"
         f"name: {name}\n"
-        'description: "Valid bundled skill description."\n'
-        "license: MIT\n"
-        f"compatibility: {COMPATIBILITY}\n"
+        f'description: "{description}"\n'
+        f"license: {license_value}\n"
+        f"compatibility: {compatibility}\n"
+        f"{extra}"
         "metadata:\n"
-        f'  pdikit.skill-version: "{version}"\n'
-        f'  pdikit.min-cli-version: "{version}"\n'
+        f'  pdikit.skill-version: "{metadata_version}"\n'
+        f'  pdikit.min-cli-version: "{metadata_version}"\n'
         "---\n"
     )
 
 
-def _write_skill(
-    root: Path,
+def _bundled_scope(package_version: str | None = None) -> SkillScope:
+    return bundled_skill_scope(VERSION if package_version is None else package_version)
+
+
+def _find_issue(
+    issues: tuple[SkillIssue, ...],
     *,
-    skill_md: str | None = None,
-    frontmatter: str | None = None,
-    body: str = "# Skill\n\nBody text.\n",
-    files: dict[str, str] | None = None,
-) -> Path:
-    root.mkdir(parents=True, exist_ok=True)
-    if skill_md is None:
-        skill_md = (frontmatter if frontmatter is not None else _frontmatter(root.name)) + body
-    (root / "SKILL.md").write_text(skill_md, encoding="utf-8")
-    for relative, content in (files or {}).items():
-        target = root / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding="utf-8")
-    return root
+    path: str,
+    field: str | None = None,
+) -> SkillIssue:
+    matches = [
+        issue for issue in issues if issue.path == path and (field is None or issue.field == field)
+    ]
+    assert matches, f"no issue for path={path!r} field={field!r}: {issues!r}"
+    return matches[0]
 
 
-def _messages(root: Path, *, bundled: bool = False, package_version: str | None = None) -> str:
-    issues = validate_skill_directory(root, bundled=bundled, package_version=package_version)
-    return "\n".join(f"{issue.path} {issue.field or ''} {issue.message}" for issue in issues)
+def _write_bundled_catalogue(
+    root: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    for name in BUNDLED_SKILL_NAMES:
+        write_skill(
+            root / name,
+            skill_md=_bundled_frontmatter(name) + "# Demo\n",
+        )
 
 
-def test_valid_external_skill_passes(tmp_path: Path) -> None:
-    root = _write_skill(
+def _use_bundled_root(
+    monkeypatch: pytest.MonkeyPatch,
+    root: Path,
+) -> None:
+    monkeypatch.setattr(validator_module, "files", lambda _package: root)
+
+
+def test_valid_external_skill_passes(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
         tmp_path / "demo-skill",
-        body=("# Demo\n\nRead [pitfalls](references/pitfalls.md) when details are needed.\n"),
+        body="# Demo\n\nRead [pitfalls](references/pitfalls.md) when details are needed.\n",
         files={"references/pitfalls.md": "# Pitfalls\n\nDetails.\n"},
     )
 
     assert validate_skill_directory(root) == ()
 
 
-def test_name_must_match_directory(tmp_path: Path) -> None:
-    root = _write_skill(
+def test_name_must_match_directory(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
         tmp_path / "demo-skill",
         frontmatter=_frontmatter("other-name"),
     )
 
-    messages = _messages(root)
+    issues = validate_skill_directory(root)
 
-    assert "must match directory name" in messages
-
-
-def test_name_must_be_lowercase_ascii_hyphenated(tmp_path: Path) -> None:
-    root = _write_skill(tmp_path / "Bad_Name", frontmatter=_frontmatter("Bad_Name"))
-
-    messages = _messages(root)
-
-    assert "String should match pattern" in messages
+    issue = _find_issue(issues, path="SKILL.md", field="name")
+    assert issue.skill == "demo-skill"
+    assert "must match directory name" in issue.message
+    assert issue.hint is not None
 
 
-def test_exact_skill_md_casing_and_presence(tmp_path: Path) -> None:
+def test_name_must_be_lowercase_ascii_hyphenated(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(tmp_path / "Bad_Name", frontmatter=_frontmatter("Bad_Name"))
+
+    issues = validate_skill_directory(root)
+
+    issue = _find_issue(issues, path="SKILL.md", field="name")
+    assert "String should match pattern" in issue.message
+
+
+def test_skill_entry_file_casing_must_be_exact(tmp_path: Path) -> None:
     root = tmp_path / "demo-skill"
     root.mkdir()
     (root / "skill.md").write_text(_frontmatter("demo-skill"), encoding="utf-8")
 
-    messages = _messages(root)
+    issues = validate_skill_directory(root)
 
-    assert "must be named exactly 'SKILL.md'" in messages
+    issue = _find_issue(issues, path="skill.md")
+    assert issue.skill == "demo-skill"
+    assert "must be named exactly 'SKILL.md'" in issue.message
 
-    missing = tmp_path / "empty-skill"
-    missing.mkdir()
-    assert "is missing 'SKILL.md'" in _messages(missing)
+
+def test_missing_skill_file_is_rejected(tmp_path: Path) -> None:
+    root = tmp_path / "empty-skill"
+    root.mkdir()
+
+    issues = validate_skill_directory(root)
+
+    issue = _find_issue(issues, path="SKILL.md")
+    assert issue.skill == "empty-skill"
+    assert "is missing 'SKILL.md'" in issue.message
 
 
 @pytest.mark.parametrize(
-    "bad_key",
-    ["version: 0.1.0\n", "min_cli_version: 0.1.0\n", "disable-model-invocation: true\n"],
+    ("bad_line", "field"),
+    [
+        (f"version: {VERSION}\n", "version"),
+        (f"min_cli_version: {VERSION}\n", "min_cli_version"),
+        ("disable-model-invocation: true\n", "disable-model-invocation"),
+    ],
 )
-def test_unknown_top_level_keys_are_rejected(tmp_path: Path, bad_key: str) -> None:
-    root = _write_skill(
+def test_unknown_top_level_keys_are_rejected(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+    bad_line: str,
+    field: str,
+) -> None:
+    root = write_skill(
         tmp_path / "demo-skill",
         frontmatter=(
-            f"---\nname: demo-skill\ndescription: Valid description.\nlicense: MIT\n{bad_key}---\n"
+            f"---\nname: demo-skill\ndescription: Valid description.\nlicense: MIT\n{bad_line}---\n"
         ),
     )
 
-    messages = _messages(root)
+    issues = validate_skill_directory(root)
 
-    assert "Unknown frontmatter field" in messages
+    issue = _find_issue(issues, path="SKILL.md", field=field)
+    assert issue.message == f"Unknown frontmatter field '{field}'."
+    assert issue.hint is not None
+    assert "Agent Skills spec fields" in issue.hint
 
 
-def test_non_string_metadata_value_is_rejected(tmp_path: Path) -> None:
-    root = _write_skill(
+def test_non_string_metadata_value_is_rejected(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
         tmp_path / "demo-skill",
         frontmatter=(
             "---\n"
@@ -133,127 +201,285 @@ def test_non_string_metadata_value_is_rejected(tmp_path: Path) -> None:
         ),
     )
 
-    messages = _messages(root)
+    issues = validate_skill_directory(root)
 
-    assert "metadata" in messages
+    issue = _find_issue(issues, path="SKILL.md", field="metadata.pdikit.skill-version")
+    assert issue.message == "Input should be a valid string"
+    assert issue.hint is not None
+    assert "string keys to quoted string values" in issue.hint
 
 
 @pytest.mark.parametrize(
-    ("line", "expected"),
+    ("line", "expected_field", "expected_message"),
     [
-        ('description: ""\n', "description"),
-        ("description: " + "x" * 1025 + "\n", "description"),
-        ("description: Valid.\ncompatibility: " + "x" * 501 + "\n", "compatibility"),
-        ("description: Valid.\nlicense: 123\n", "license"),
+        ('description: ""\n', "description", "at least 1 character"),
+        ("description: " + "x" * 1025 + "\n", "description", "at most 1024 characters"),
+        (
+            "description: Valid.\ncompatibility: " + "x" * 501 + "\n",
+            "compatibility",
+            "at most 500 characters",
+        ),
+        ("description: Valid.\nlicense: 123\n", "license", "valid string"),
     ],
 )
 def test_invalid_description_compatibility_and_license_rejected(
     tmp_path: Path,
+    write_skill: Callable[..., Path],
     line: str,
-    expected: str,
+    expected_field: str,
+    expected_message: str,
 ) -> None:
-    root = _write_skill(
+    root = write_skill(
         tmp_path / "demo-skill",
-        frontmatter=(f"---\nname: demo-skill\n{line}---\n"),
+        frontmatter=f"---\nname: demo-skill\n{line}---\n",
     )
 
-    messages = _messages(root)
+    issues = validate_skill_directory(root)
 
-    assert expected in messages
+    issue = _find_issue(issues, path="SKILL.md", field=expected_field)
+    assert expected_message in issue.message
 
 
-def test_missing_unclosed_and_malformed_frontmatter_are_rejected(tmp_path: Path) -> None:
-    missing = _write_skill(
-        tmp_path / "missing-frontmatter",
-        skill_md="# No frontmatter\n",
-    )
-    unclosed = _write_skill(
+def test_missing_frontmatter_delimiter_is_rejected(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(tmp_path / "missing-frontmatter", skill_md="# No frontmatter\n")
+
+    issues = validate_skill_directory(root)
+
+    issue = _find_issue(issues, path="SKILL.md")
+    assert issue.field is None
+    assert "must start with a '---'" in issue.message
+
+
+def test_unclosed_frontmatter_delimiter_is_rejected(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
         tmp_path / "unclosed-frontmatter",
         skill_md="---\nname: unclosed-frontmatter\ndescription: x\n",
     )
-    malformed = _write_skill(
+
+    issues = validate_skill_directory(root)
+
+    issue = _find_issue(issues, path="SKILL.md")
+    assert "unclosed YAML frontmatter" in issue.message
+
+
+def test_malformed_frontmatter_yaml_is_rejected(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
         tmp_path / "malformed-frontmatter",
         skill_md="---\nname: [unterminated\n---\n",
     )
 
-    assert "must start with a '---'" in _messages(missing)
-    assert "unclosed YAML frontmatter" in _messages(unclosed)
-    assert "Invalid YAML frontmatter" in _messages(malformed)
+    issues = validate_skill_directory(root)
+
+    issue = _find_issue(issues, path="SKILL.md")
+    assert "Invalid YAML frontmatter" in issue.message
 
 
-def test_dangling_missing_reference_is_rejected(tmp_path: Path) -> None:
-    root = _write_skill(
+def test_dangling_missing_reference_is_rejected(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
         tmp_path / "demo-skill",
         body="See [missing](references/missing.md) when needed.\n",
     )
 
-    assert "does not resolve to a file" in _messages(root)
+    issues = validate_skill_directory(root)
+
+    issue = _find_issue(issues, path="SKILL.md")
+    assert issue.message.startswith("Reference 'references/missing.md' does not resolve to a file")
+    assert issue.hint is not None
 
 
-def test_escaping_and_absolute_references_are_rejected(tmp_path: Path) -> None:
-    root = _write_skill(
+def test_parent_traversal_reference_is_rejected(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
         tmp_path / "demo-skill",
-        body=("See [escape](../outside.md) and [absolute](/etc/passwd).\n"),
+        body="See [escape](../outside.md) when needed.\n",
     )
 
-    messages = _messages(root)
+    issues = validate_skill_directory(root)
 
-    assert "must not contain '..' path segments" in messages
-    assert "must be a relative POSIX path" in messages
+    issue = _find_issue(issues, path="SKILL.md")
+    assert "must not contain '..' path segments" in issue.message
+    assert issue.hint is not None
 
 
-def test_two_level_references_and_orphan_references_are_rejected(tmp_path: Path) -> None:
-    root = _write_skill(
+def test_absolute_reference_is_rejected(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
+        tmp_path / "demo-skill",
+        body="See [absolute](/etc/passwd) when needed.\n",
+    )
+
+    issues = validate_skill_directory(root)
+
+    issue = _find_issue(issues, path="SKILL.md")
+    assert "must be a relative POSIX path" in issue.message
+
+
+def test_two_level_reference_is_rejected(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
         tmp_path / "demo-skill",
         body="See [deep](references/sub/deep.md) when needed.\n",
-        files={
-            "references/sub/deep.md": "# Deep\n",
-            "references/orphan.md": "# Orphan\n",
-        },
+        files={"references/sub/deep.md": "# Deep\n"},
     )
 
-    messages = _messages(root)
+    issues = validate_skill_directory(root)
 
-    assert "at most one directory level" in messages
-    assert "Reference file 'references/orphan.md' is not linked from SKILL.md" in messages
+    link_issue = _find_issue(issues, path="SKILL.md")
+    assert "at most one directory level" in link_issue.message
+    layout_issue = _find_issue(issues, path="references/sub/deep.md")
+    assert "nested more than one level" in layout_issue.message
 
 
-def test_skill_md_and_reference_size_budgets_are_enforced(tmp_path: Path) -> None:
-    long_skill = _write_skill(
+def test_orphan_reference_is_rejected(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
+        tmp_path / "demo-skill",
+        files={"references/orphan.md": "# Orphan\n"},
+    )
+
+    issues = validate_skill_directory(root)
+
+    issue = _find_issue(issues, path="references/orphan.md")
+    assert issue.message == "Reference file 'references/orphan.md' is not linked from SKILL.md."
+    assert issue.hint is not None
+
+
+def test_skill_md_line_budget_is_enforced(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
         tmp_path / "long-skill",
         frontmatter=_frontmatter("long-skill"),
         body="\n".join(f"line {index}" for index in range(501)) + "\n",
     )
-    long_reference = _write_skill(
+
+    issues = validate_skill_directory(root)
+
+    issue = _find_issue(issues, path="SKILL.md")
+    assert "budget is 500 lines" in issue.message
+    assert issue.hint is not None
+
+
+def test_reference_character_budget_is_enforced(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
         tmp_path / "long-reference",
         body="See [long](references/long.md) when needed.\n",
         files={"references/long.md": "x" * 20_001},
     )
 
-    assert "budget is 500 lines" in _messages(long_skill)
-    assert "budget is 20000 characters" in _messages(long_reference)
+    issues = validate_skill_directory(root)
+
+    issue = _find_issue(issues, path="references/long.md")
+    assert "budget is 20000 characters" in issue.message
+    assert issue.hint is not None
 
 
-def test_bundled_layout_rejects_non_markdown_scripts_and_assets(tmp_path: Path) -> None:
-    root = _write_skill(
+def test_external_non_markdown_reference_budget_is_enforced(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
         tmp_path / "demo-skill",
-        skill_md=_bundled_frontmatter("demo-skill") + "# Demo\n",
-        files={
-            "scripts/run.py": "print('x')\n",
-            "assets/data.json": "{}\n",
-            "references/notes.txt": "not markdown\n",
-        },
+        body="Read [data](references/data.txt) when needed.\n",
+        files={"references/data.txt": "x" * 20_001},
     )
 
-    messages = _messages(root, bundled=True, package_version="0.1.0")
+    issues = validate_skill_directory(root)
 
-    assert "unsupported directory 'scripts'" in messages
-    assert "unsupported directory 'assets'" in messages
-    assert "must be a Markdown (.md) file" in messages
+    issue = _find_issue(issues, path="references/data.txt")
+    assert "budget is 20000 characters" in issue.message
 
 
-def test_external_layout_allows_scripts_and_assets(tmp_path: Path) -> None:
-    root = _write_skill(
+def test_external_non_markdown_reference_must_be_utf8(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
+        tmp_path / "demo-skill",
+        body="Read [data](references/data.bin) when needed.\n",
+    )
+    (root / "references").mkdir()
+    (root / "references" / "data.bin").write_bytes(b"\xff\xfe")
+
+    issues = validate_skill_directory(root)
+
+    issue = _find_issue(issues, path="references/data.bin")
+    assert issue.message == "File must be valid UTF-8 text."
+    assert issue.hint is not None
+
+
+@pytest.mark.parametrize(
+    ("directory", "relative_file", "content"),
+    [
+        ("scripts", "scripts/run.py", "print('x')\n"),
+        ("assets", "assets/data.json", "{}\n"),
+    ],
+)
+def test_bundled_layout_rejects_scripts_and_assets(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+    directory: str,
+    relative_file: str,
+    content: str,
+) -> None:
+    root = write_skill(
+        tmp_path / "demo-skill",
+        skill_md=_bundled_frontmatter("demo-skill") + "# Demo\n",
+        files={relative_file: content},
+    )
+
+    issues = validate_skill_directory(root, scope=_bundled_scope())
+
+    issue = _find_issue(issues, path=directory)
+    assert f"unsupported directory '{directory}'" in issue.message
+    assert issue.hint is not None
+
+
+def test_bundled_layout_rejects_non_markdown_references(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
+        tmp_path / "demo-skill",
+        skill_md=_bundled_frontmatter("demo-skill") + "# Demo\n",
+        files={"references/notes.txt": "not markdown\n"},
+    )
+
+    issues = validate_skill_directory(root, scope=_bundled_scope())
+
+    issue = _find_issue(issues, path="references/notes.txt")
+    assert "must be a Markdown (.md) file" in issue.message
+
+
+def test_external_layout_allows_scripts_and_assets(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
         tmp_path / "demo-skill",
         body=(
             "Read [notes](references/notes.md) and run [helper](scripts/helper.py); "
@@ -269,46 +495,152 @@ def test_external_layout_allows_scripts_and_assets(tmp_path: Path) -> None:
     assert validate_skill_directory(root) == ()
 
 
-def test_bundled_metadata_versions_must_match_package_version(tmp_path: Path) -> None:
-    root = _write_skill(
-        tmp_path / "demo-skill",
-        skill_md=_bundled_frontmatter("demo-skill", version="0.1.0") + "# Demo\n",
-    )
-
-    assert validate_skill_directory(root, bundled=True, package_version="0.1.0") == ()
-    messages = _messages(root, bundled=True, package_version="0.2.0")
-    assert "package version is '0.2.0'" in messages
-
-
-def test_bundled_license_compatibility_and_description_target_are_enforced(
+def test_external_inline_support_directory_mentions_are_allowed(
     tmp_path: Path,
+    write_skill: Callable[..., Path],
 ) -> None:
-    root = _write_skill(
+    root = write_skill(
         tmp_path / "demo-skill",
-        skill_md=(
-            "---\n"
-            "name: demo-skill\n"
-            f'description: "{"x" * 501}"\n'
-            "license: Apache-2.0\n"
-            "compatibility: Wrong compatibility.\n"
-            "metadata:\n"
-            '  pdikit.skill-version: "0.1.0"\n'
-            '  pdikit.min-cli-version: "0.1.0"\n'
-            "---\n"
-            "# Demo\n"
+        body=(
+            "Read [notes](references/notes.md) and use `scripts/`, `references/`, "
+            "and `assets/` for support files.\n"
         ),
+        files={
+            "references/notes.md": "# Notes\n",
+            "scripts/run.py": "print('ok')\n",
+            "assets/data.json": "{}\n",
+        },
     )
 
-    messages = _messages(root, bundled=True, package_version="0.1.0")
-
-    assert "description must be at most 500 characters" in messages
-    assert "license must be 'MIT'" in messages
-    assert "compatibility does not match" in messages
+    assert validate_skill_directory(root) == ()
 
 
-def test_validate_external_skills_accepts_valid_and_reports_invalid(tmp_path: Path) -> None:
-    valid = _write_skill(tmp_path / "valid-skill")
-    invalid = _write_skill(
+def test_external_inline_dangling_file_mention_is_rejected(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
+        tmp_path / "demo-skill",
+        body="Check `references/missing.md` before applying.\n",
+    )
+
+    issues = validate_skill_directory(root)
+
+    issue = _find_issue(issues, path="SKILL.md")
+    assert issue.message.startswith("Reference 'references/missing.md'")
+    assert issue.hint is not None
+
+
+def test_bundled_metadata_matching_package_version_passes(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
+        tmp_path / "demo-skill",
+        skill_md=_bundled_frontmatter("demo-skill") + "# Demo\n",
+    )
+
+    assert validate_skill_directory(root, scope=_bundled_scope()) == ()
+
+
+def test_bundled_metadata_mismatched_package_version_is_rejected(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
+        tmp_path / "demo-skill",
+        skill_md=_bundled_frontmatter("demo-skill") + "# Demo\n",
+    )
+
+    issues = validate_skill_directory(root, scope=_bundled_scope("9.9.9"))
+
+    issue = _find_issue(issues, path="SKILL.md", field="metadata.pdikit.skill-version")
+    assert "package version is '9.9.9'" in issue.message
+    assert issue.hint is not None
+
+
+def test_bundled_description_over_authoring_target_is_rejected(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
+        tmp_path / "demo-skill",
+        skill_md=_bundled_frontmatter("demo-skill", description="x" * 501) + "# Demo\n",
+    )
+
+    issues = validate_skill_directory(root, scope=_bundled_scope())
+
+    issue = _find_issue(issues, path="SKILL.md", field="description")
+    assert "description must be at most 500 characters" in issue.message
+    assert issue.hint is not None
+
+
+def test_bundled_license_must_be_mit(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
+        tmp_path / "demo-skill",
+        skill_md=_bundled_frontmatter("demo-skill", license_value="Apache-2.0") + "# Demo\n",
+    )
+
+    issues = validate_skill_directory(root, scope=_bundled_scope())
+
+    issue = _find_issue(issues, path="SKILL.md", field="license")
+    assert issue.message == "Bundled skill license must be 'MIT'."
+    assert issue.hint == "Set license to MIT."
+
+
+def test_bundled_compatibility_must_match_locked_value(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
+        tmp_path / "demo-skill",
+        skill_md=_bundled_frontmatter("demo-skill", compatibility="Wrong compatibility.")
+        + "# Demo\n",
+    )
+
+    issues = validate_skill_directory(root, scope=_bundled_scope())
+
+    issue = _find_issue(issues, path="SKILL.md", field="compatibility")
+    assert "compatibility does not match" in issue.message
+    assert issue.hint is not None
+
+
+def test_bundled_allowed_tools_is_rejected(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
+        tmp_path / "demo-skill",
+        skill_md=_bundled_frontmatter("demo-skill", extra="allowed-tools: Bash\n") + "# Demo\n",
+    )
+
+    issues = validate_skill_directory(root, scope=_bundled_scope())
+
+    issue = _find_issue(issues, path="SKILL.md", field="allowed-tools")
+    assert issue.message == "Bundled skills must not set allowed-tools."
+
+
+def test_external_description_above_authoring_target_is_allowed(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
+        tmp_path / "demo-skill",
+        frontmatter=_frontmatter("demo-skill", description="x" * 600),
+    )
+
+    assert validate_skill_directory(root) == ()
+
+
+def test_validate_external_skills_accepts_valid_and_reports_invalid(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    valid = write_skill(tmp_path / "valid-skill")
+    invalid = write_skill(
         tmp_path / "invalid-skill",
         frontmatter=_frontmatter("wrong-name"),
     )
@@ -316,29 +648,142 @@ def test_validate_external_skills_accepts_valid_and_reports_invalid(tmp_path: Pa
     report = validate_external_skills([valid, invalid])
 
     assert report.validated == ("valid-skill",)
-    assert any(issue.skill == "invalid-skill" for issue in report.issues)
+    assert len(report.issues) == 1
+    assert report.issues[0].skill == "invalid-skill"
+    assert report.issues[0].path == "SKILL.md"
 
 
-def test_validate_external_skills_rejects_missing_or_non_directory_paths(
-    tmp_path: Path,
-) -> None:
+def test_validate_external_skills_rejects_missing_path(tmp_path: Path) -> None:
+    report = validate_external_skills([tmp_path / "missing"])
+
+    assert report.validated == ()
+    assert len(report.issues) == 1
+    issue = report.issues[0]
+    assert issue.skill == "missing"
+    assert issue.path == "."
+    assert issue.message == "Skill path 'missing' is not a directory."
+    assert issue.hint is not None
+
+
+def test_validate_external_skills_rejects_non_directory_path(tmp_path: Path) -> None:
     file_path = tmp_path / "file.txt"
     file_path.write_text("x", encoding="utf-8")
 
-    report = validate_external_skills([tmp_path / "missing", file_path])
+    report = validate_external_skills([file_path])
 
     assert report.validated == ()
-    assert len(report.issues) == 2
-    assert all("is not a directory" in issue.message for issue in report.issues)
+    assert len(report.issues) == 1
+    issue = report.issues[0]
+    assert issue.skill == "file.txt"
+    assert issue.message == "Skill path 'file.txt' is not a directory."
+
+
+def test_validate_external_dot_path_uses_resolved_directory_name(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = write_skill(tmp_path / "demo-skill")
+    monkeypatch.chdir(root)
+
+    assert validate_skill_directory(Path()) == ()
+    report = validate_external_skills([Path()])
+    assert report.validated == ("demo-skill",)
+
+
+def test_validate_external_skills_reports_unreadable_directory_as_issue(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(tmp_path / "demo-skill")
+    root.chmod(0)
+    try:
+        report = validate_external_skills([root])
+    finally:
+        root.chmod(0o755)
+
+    assert report.validated == ()
+    assert len(report.issues) == 1
+    issue = report.issues[0]
+    assert issue.skill == "demo-skill"
+    assert "could not be read" in issue.message.lower()
+    assert str(tmp_path) not in issue.message
+    assert str(tmp_path) not in issue.path
 
 
 def test_bundled_skills_report_has_no_issues() -> None:
     report = validate_bundled_skills()
 
     assert report.issues == ()
-    assert report.validated == (
-        "pdikit",
-        "pdikit-measure-authoring",
-        "pdikit-model-editing",
-        "pdikit-model-validation",
+    assert report.validated == tuple(sorted(BUNDLED_SKILL_NAMES))
+
+
+def test_validate_bundled_skills_rejects_extra_bundled_skill_directory(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _write_bundled_catalogue(tmp_path, write_skill)
+    write_skill(
+        tmp_path / "extra-skill",
+        skill_md=_bundled_frontmatter("extra-skill") + "# Extra\n",
     )
+    _use_bundled_root(monkeypatch, tmp_path)
+
+    report = validate_bundled_skills()
+
+    assert report.validated == tuple(sorted(BUNDLED_SKILL_NAMES))
+    assert len(report.issues) == 1
+    issue = report.issues[0]
+    assert issue.skill == "extra-skill"
+    assert "Unexpected bundled skill directory 'extra-skill'" in issue.message
+
+
+def test_validate_bundled_skills_rejects_missing_locked_skill(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _use_bundled_root(monkeypatch, tmp_path)
+
+    report = validate_bundled_skills()
+
+    assert report.validated == ()
+    missing_skills = {issue.skill for issue in report.issues}
+    assert missing_skills == set(BUNDLED_SKILL_NAMES)
+    assert all("Required bundled skill directory" in issue.message for issue in report.issues)
+
+
+def test_list_bundled_skills_fails_closed_when_skill_file_is_missing(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _write_bundled_catalogue(tmp_path, write_skill)
+    (tmp_path / "pdikit" / "SKILL.md").unlink()
+    _use_bundled_root(monkeypatch, tmp_path)
+
+    with pytest.raises(SkillValidationError) as exc_info:
+        list_bundled_skills()
+
+    report = exc_info.value.report
+    issue = _find_issue(report.issues, path="SKILL.md")
+    assert issue.skill == "pdikit"
+    assert "is missing 'SKILL.md'" in issue.message
+
+
+def test_list_bundled_skills_fails_closed_when_skill_file_is_unparsable(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _write_bundled_catalogue(tmp_path, write_skill)
+    (tmp_path / "pdikit" / "SKILL.md").write_text("---\nname: [bad\n---\n", encoding="utf-8")
+    _use_bundled_root(monkeypatch, tmp_path)
+
+    with pytest.raises(SkillValidationError) as exc_info:
+        list_bundled_skills()
+
+    report = exc_info.value.report
+    issue = _find_issue(report.issues, path="SKILL.md")
+    assert issue.skill == "pdikit"
+    assert "Invalid YAML frontmatter" in issue.message

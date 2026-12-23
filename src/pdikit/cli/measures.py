@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from io import StringIO
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import click
-from rich.console import Console
 from rich.table import Table as RichTable
 
 from pdikit.adapters.dax import LocalDaxAnalyzer
@@ -38,6 +36,7 @@ from pdikit.cli.render import (
     envelope_success,
     format_envelope_json,
     format_human_diagnostic,
+    render_rich,
 )
 from pdikit.errors import PdikitError
 
@@ -144,17 +143,7 @@ def render_measure_list_human(
             measure.name.value,
             _expression_summary(measure.expression),
         )
-    buffer = StringIO()
-    console = Console(
-        file=buffer,
-        force_terminal=False,
-        color_system=None,
-        no_color=True,
-        width=200,
-        soft_wrap=False,
-    )
-    console.print(table)
-    return buffer.getvalue()
+    return render_rich((table,))
 
 
 def _measure_list(

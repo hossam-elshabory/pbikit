@@ -8,51 +8,23 @@ from typing import TYPE_CHECKING
 
 from click.testing import CliRunner
 
+import pdikit
+import pdikit.cli.skills as skills_cli_module
 from pdikit.cli import cli
+from pdikit.cli.skills import build_skills_validate_payload
+from pdikit.skills import SkillIssue, SkillValidationError, SkillValidationReport
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     import pytest
 
-LOCKED_DESCRIPTIONS = {
-    "pdikit": (
-        "Author a local Power BI TMDL semantic model with the pdikit CLI: locate and inspect "
-        "the model, plan edits, apply, and validate. Routes to the measure-authoring, "
-        "model-editing, and model-validation skills and states the shared dry-run, JSON, and "
-        "exit-code contract."
-    ),
-    "pdikit-measure-authoring": (
-        "Add, update, or delete DAX measures in a pdikit semantic model: author expressions, "
-        "format strings, descriptions, and display folders, then validate measure references."
-    ),
-    "pdikit-model-editing": (
-        "Add, update, or delete tables, columns, and relationships in a pdikit semantic model, "
-        "including data types, sort-by columns, cardinality, and model.tmdl ref synchronization."
-    ),
-    "pdikit-model-validation": (
-        "Validate a pdikit semantic model, interpret TMDL and DAX diagnostics, fix hard errors "
-        "and advisory warnings, and confirm a clean validation result."
-    ),
-}
+VERSION = pdikit.__version__
 
 
-def _write_skill(
-    root: Path,
-    *,
-    frontmatter_name: str | None = None,
-    body: str = "# Skill\n\nRead [notes](references/notes.md) when details are needed.\n",
-    reference: str = "# Notes\n",
-) -> Path:
-    root.mkdir(parents=True)
-    name = frontmatter_name if frontmatter_name is not None else root.name
-    (root / "SKILL.md").write_text(
-        f"---\nname: {name}\ndescription: Valid skill description.\nlicense: MIT\n---\n{body}",
-        encoding="utf-8",
-    )
-    (root / "references").mkdir()
-    (root / "references" / "notes.md").write_text(reference, encoding="utf-8")
-    return root
+def _frontmatter(name: str, *, description: str = "Valid skill description.") -> str:
+    return f"---\nname: {name}\ndescription: {description}\nlicense: MIT\n---\n"
 
 
 def _snapshot(root: Path) -> dict[str, bytes]:
@@ -63,7 +35,9 @@ def _snapshot(root: Path) -> dict[str, bytes]:
     }
 
 
-def test_skills_list_json_returns_four_bundled_skills_in_name_order() -> None:
+def test_skills_list_json_returns_four_bundled_skills_in_name_order(
+    locked_descriptions: dict[str, str],
+) -> None:
     result = CliRunner().invoke(cli, ("skills", "list", "--json"))
 
     assert result.exit_code == 0, result.output
@@ -72,32 +46,57 @@ def test_skills_list_json_returns_four_bundled_skills_in_name_order() -> None:
     assert payload["ok"] is True
     assert payload["command"] == "skills list"
     skills = payload["data"]["skills"]
-    assert [skill["name"] for skill in skills] == sorted(LOCKED_DESCRIPTIONS)
-    assert {skill["name"]: skill["description"] for skill in skills} == LOCKED_DESCRIPTIONS
-    assert all(skill["version"] == "0.1.0" for skill in skills)
-    assert all(skill["min_cli_version"] == "0.1.0" for skill in skills)
+    assert [skill["name"] for skill in skills] == sorted(locked_descriptions)
+    assert {skill["name"]: skill["description"] for skill in skills} == locked_descriptions
+    assert all(skill["version"] == VERSION for skill in skills)
+    assert all(skill["min_cli_version"] == VERSION for skill in skills)
 
 
-def test_skills_list_human_renders_deterministic_rich_table() -> None:
-    result = CliRunner().invoke(
-        cli,
-        (
-            "skills",
-            "list",
-        ),
-    )
+def test_skills_list_human_renders_deterministic_rich_table(
+    locked_descriptions: dict[str, str],
+) -> None:
+    result = CliRunner().invoke(cli, ("skills", "list"))
 
     assert result.exit_code == 0, result.output
     assert result.stderr == ""
     assert "\x1b[" not in result.stdout
-    positions = [result.stdout.index(name) for name in sorted(LOCKED_DESCRIPTIONS)]
+    positions = [result.stdout.index(name) for name in sorted(locked_descriptions)]
     assert positions == sorted(positions)
-    for description in LOCKED_DESCRIPTIONS.values():
+    for description in locked_descriptions.values():
         assert description in result.stdout
     assert "Bundled skills" in result.stdout
 
 
-def test_skills_validate_bundled_json_passes() -> None:
+def test_skills_list_surfaces_bundled_listing_failure_as_validation_failed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clean_report = SkillValidationReport(validated=("pdikit",))
+    failure = SkillValidationReport(
+        issues=(
+            SkillIssue(
+                skill="pdikit",
+                path="SKILL.md",
+                message="SKILL.md could not be parsed.",
+                hint="Fix the bundled skill frontmatter.",
+            ),
+        )
+    )
+
+    def _raise_failure() -> tuple[()]:
+        raise SkillValidationError(failure)
+
+    monkeypatch.setattr(skills_cli_module, "validate_bundled_skills", lambda: clean_report)
+    monkeypatch.setattr(skills_cli_module, "list_bundled_skills", _raise_failure)
+
+    result = CliRunner().invoke(cli, ("skills", "list", "--json"))
+
+    assert result.exit_code == 1
+    payload = json.loads(result.stdout)
+    assert payload["error"]["code"] == "skills.validation-failed"
+    assert payload["error"]["diagnostics"][0]["details"]["skill"] == "pdikit"
+
+
+def test_skills_validate_bundled_json_passes(locked_descriptions: dict[str, str]) -> None:
     result = CliRunner().invoke(cli, ("skills", "validate", "--json"))
 
     assert result.exit_code == 0, result.output
@@ -108,55 +107,120 @@ def test_skills_validate_bundled_json_passes() -> None:
     assert payload["data"] == {
         "valid": True,
         "skill_count": 4,
-        "skills": sorted(LOCKED_DESCRIPTIONS),
+        "skills": sorted(locked_descriptions),
     }
 
 
-def test_skills_validate_bundled_human_passes() -> None:
-    result = CliRunner().invoke(
-        cli,
-        (
-            "skills",
-            "validate",
-        ),
+def test_build_skills_validate_payload_derives_valid_from_report() -> None:
+    report = SkillValidationReport(
+        validated=("valid-skill",),
+        issues=(SkillIssue(skill="broken-skill", path="SKILL.md", message="Broken."),),
     )
+
+    payload = build_skills_validate_payload(report)
+
+    assert payload == {
+        "valid": False,
+        "skill_count": 1,
+        "skills": ["valid-skill"],
+    }
+
+
+def test_skills_validate_bundled_human_passes(locked_descriptions: dict[str, str]) -> None:
+    result = CliRunner().invoke(cli, ("skills", "validate"))
 
     assert result.exit_code == 0, result.output
     assert result.stderr == ""
-    for name in sorted(LOCKED_DESCRIPTIONS):
+    for name in sorted(locked_descriptions):
         assert f"Valid skill: {name}" in result.stdout
     assert "Skill validation passed: 4 skills." in result.stdout
 
 
-def test_skills_validate_external_valid_path_json_and_human(tmp_path: Path) -> None:
-    skill = _write_skill(tmp_path / "demo-skill")
-    before = _snapshot(skill)
+def test_skills_validate_external_valid_path_json(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    skill = write_skill(tmp_path / "demo-skill")
 
-    json_result = CliRunner().invoke(cli, ("skills", "validate", str(skill), "--json"))
-    human_result = CliRunner().invoke(cli, ("skills", "validate", str(skill)))
+    result = CliRunner().invoke(cli, ("skills", "validate", str(skill), "--json"))
 
-    assert json_result.exit_code == 0, json_result.output
-    assert json_result.stderr == ""
-    payload = json.loads(json_result.stdout)
+    assert result.exit_code == 0, result.output
+    assert result.stderr == ""
+    payload = json.loads(result.stdout)
     assert payload["ok"] is True
     assert payload["data"] == {
         "valid": True,
         "skill_count": 1,
         "skills": ["demo-skill"],
     }
-    assert str(tmp_path) not in json_result.stdout
-    assert human_result.exit_code == 0, human_result.output
-    assert "Valid skill: demo-skill" in human_result.stdout
-    assert "Skill validation passed: 1 skill." in human_result.stdout
+    assert str(tmp_path) not in result.stdout
+
+
+def test_skills_validate_external_valid_path_human(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    skill = write_skill(tmp_path / "demo-skill")
+
+    result = CliRunner().invoke(cli, ("skills", "validate", str(skill)))
+
+    assert result.exit_code == 0, result.output
+    assert "Valid skill: demo-skill" in result.stdout
+    assert "Skill validation passed: 1 skill." in result.stdout
+    assert str(tmp_path) not in result.stdout
+
+
+def test_skills_validate_external_valid_path_does_not_modify_files(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    skill = write_skill(tmp_path / "demo-skill")
+    before = _snapshot(skill)
+
+    result = CliRunner().invoke(cli, ("skills", "validate", str(skill), "--json"))
+
+    assert result.exit_code == 0, result.output
     assert _snapshot(skill) == before
+
+
+def test_skills_validate_dot_path_external_json_passes(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    skill = write_skill(tmp_path / "demo-skill")
+    monkeypatch.chdir(skill)
+
+    result = CliRunner().invoke(cli, ("skills", "validate", ".", "--json"))
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["data"]["skills"] == ["demo-skill"]
+    assert str(tmp_path) not in result.stdout
+
+
+def test_skills_validate_relative_external_path_human_identifies_supplied_path(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    write_skill(tmp_path / "nested" / "demo-skill")
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(cli, ("skills", "validate", "nested/demo-skill"))
+
+    assert result.exit_code == 0, result.output
+    assert "Valid skill: nested/demo-skill" in result.stdout
+    assert str(tmp_path) not in result.stdout
 
 
 def test_skills_validate_invalid_external_path_json_fails_with_structured_diagnostics(
     tmp_path: Path,
+    write_skill: Callable[..., Path],
 ) -> None:
-    skill = _write_skill(
+    skill = write_skill(
         tmp_path / "invalid-skill",
-        frontmatter_name="wrong-name",
+        frontmatter=_frontmatter("wrong-name"),
         body="See [missing](references/missing.md).\n",
     )
     before = _snapshot(skill)
@@ -172,7 +236,7 @@ def test_skills_validate_invalid_external_path_json_fails_with_structured_diagno
     assert payload["data"] is None
     error = payload["error"]
     assert error["code"] == "skills.validation-failed"
-    assert "Skill validation failed" in error["message"]
+    assert error["message"] == "Skill validation failed with 2 issues."
     assert error["hint"] == "Fix the reported skill issues and run 'pdikit skills validate' again."
     assert error["details"]["issue_count"] == len(error["diagnostics"])
     assert len(error["diagnostics"]) >= 2
@@ -189,8 +253,9 @@ def test_skills_validate_invalid_external_path_json_fails_with_structured_diagno
 
 def test_skills_validate_invalid_external_path_human_prints_diagnostics_to_stderr(
     tmp_path: Path,
+    write_skill: Callable[..., Path],
 ) -> None:
-    skill = _write_skill(tmp_path / "invalid-skill", frontmatter_name="wrong-name")
+    skill = write_skill(tmp_path / "invalid-skill", frontmatter=_frontmatter("wrong-name"))
 
     result = CliRunner().invoke(cli, ("skills", "validate", str(skill)))
 
@@ -203,9 +268,12 @@ def test_skills_validate_invalid_external_path_human_prints_diagnostics_to_stder
     assert "error[skills.validation-failed]: invalid-skill: SKILL.md (name):" in result.stderr
 
 
-def test_skills_validate_multiple_paths_reports_only_invalid_skill(tmp_path: Path) -> None:
-    valid = _write_skill(tmp_path / "valid-skill")
-    invalid = _write_skill(tmp_path / "invalid-skill", frontmatter_name="wrong-name")
+def test_skills_validate_multiple_paths_reports_only_invalid_skill(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    valid = write_skill(tmp_path / "valid-skill")
+    invalid = write_skill(tmp_path / "invalid-skill", frontmatter=_frontmatter("wrong-name"))
 
     result = CliRunner().invoke(
         cli,
@@ -234,11 +302,30 @@ def test_skills_validate_missing_external_path_fails_with_validation_code(
     assert "is not a directory" in payload["error"]["diagnostics"][0]["message"]
 
 
+def test_skills_validate_unreadable_external_path_fails_with_validation_code(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    skill = write_skill(tmp_path / "demo-skill")
+    skill.chmod(0)
+    try:
+        result = CliRunner().invoke(cli, ("skills", "validate", str(skill), "--json"))
+    finally:
+        skill.chmod(0o755)
+
+    assert result.exit_code == 1
+    assert str(tmp_path) not in result.stdout
+    payload = json.loads(result.stdout)
+    assert payload["error"]["code"] == "skills.validation-failed"
+    assert "could not be read" in payload["error"]["diagnostics"][0]["message"].lower()
+
+
 def test_skills_commands_are_offline_and_do_not_require_network(
     tmp_path: Path,
+    write_skill: Callable[..., Path],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    skill = _write_skill(tmp_path / "demo-skill")
+    skill = write_skill(tmp_path / "demo-skill")
 
     def _block_network(*_args: object, **_kwargs: object) -> None:
         message = "skills commands must not use the network"

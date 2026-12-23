@@ -17,6 +17,7 @@ from pdikit.cli.render import (
     envelope_success,
     format_envelope_json,
     format_human_diagnostic,
+    pluralize,
 )
 from pdikit.errors import PdikitError
 
@@ -28,12 +29,8 @@ __all__ = ["build_validate_payload", "validate_command"]
 _VALIDATE_COMMAND = "model validate"
 
 
-def _plural(count: int, singular: str, plural: str) -> str:
-    return singular if count == 1 else plural
-
-
 def _failure_summary(error_count: int) -> str:
-    noun = _plural(error_count, "error", "errors")
+    noun = pluralize(error_count, "error", "errors")
     return f"Validation failed with {error_count} {noun}."
 
 
@@ -47,7 +44,7 @@ def build_validate_payload(warning_count: int) -> dict[str, JsonValue]:
 
 
 def _success_summary(warning_count: int) -> str:
-    noun = _plural(warning_count, "warning", "warnings")
+    noun = pluralize(warning_count, "warning", "warnings")
     return f"Validation passed: 0 errors, {warning_count} {noun}."
 
 

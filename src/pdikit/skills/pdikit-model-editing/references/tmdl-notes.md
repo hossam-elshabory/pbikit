@@ -11,9 +11,10 @@ object names, safe-filename concerns, or a table/column/relationship edit that t
   endpoints; use `model inspect --details --json` to discover them first.
 - Endpoint matching is case-insensitive while preserving original case on write. Pass
   plain table and column names without TMDL quotes.
-- Cardinality, cross-filtering behavior, active state, and descriptions are options on
-  relationship commands. Updating unrelated relationship options keeps endpoints and
-  the identifier stable; clearing optional values uses the clear option.
+- Cardinality, cross-filtering behavior, and active state are the only editable
+  relationship options. Existing relationship descriptions are preserved, and updating
+  unrelated relationship options keeps the endpoints, description, and identifier
+  stable. Clear those editable options with the clear option when needed.
 - Duplicate endpoint pairs and relationships whose columns do not exist fail closed.
 
 ## Partial declarations and primary sites

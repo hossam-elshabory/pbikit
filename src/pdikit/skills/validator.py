@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from importlib.resources import as_file, files
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from pdikit import __version__
 from pdikit.skills.frontmatter import SkillFrontmatter, parse_frontmatter
@@ -17,12 +17,18 @@ if TYPE_CHECKING:
 
 __all__ = [
     "BUNDLED_COMPATIBILITY",
+    "BUNDLED_DESCRIPTION_LIMIT",
     "BUNDLED_LICENSE",
+    "BUNDLED_SKILL_NAMES",
+    "EXTERNAL_SKILL_SCOPE",
     "MAX_FILE_CHARS",
     "MAX_FILE_LINES",
     "SkillIssue",
     "SkillMetadata",
+    "SkillScope",
+    "SkillValidationError",
     "SkillValidationReport",
+    "bundled_skill_scope",
     "list_bundled_skills",
     "validate_bundled_skills",
     "validate_external_skills",
@@ -33,13 +39,20 @@ BUNDLED_LICENSE = "MIT"
 BUNDLED_COMPATIBILITY = (
     "Requires the pdikit CLI on PATH; operates offline on local TMDL semantic models."
 )
+BUNDLED_SKILL_NAMES: tuple[str, ...] = (
+    "pdikit",
+    "pdikit-measure-authoring",
+    "pdikit-model-editing",
+    "pdikit-model-validation",
+)
 MAX_FILE_LINES = 500
 MAX_FILE_CHARS = 20_000
-_BUNDLED_DESCRIPTION_LIMIT = 500
+BUNDLED_DESCRIPTION_LIMIT = 500
 _SKILL_VERSION_KEY = "pdikit.skill-version"
 _MIN_CLI_VERSION_KEY = "pdikit.min-cli-version"
 _SKILL_FILE = "SKILL.md"
 _REFERENCES_DIR = "references"
+_SUPPORT_DIRECTORIES = frozenset({"references", "scripts", "assets"})
 _ONE_LEVEL_PARTS = 2
 
 _MD_LINK = re.compile(r"!?\[[^\]]*\]\(\s*(?P<target><[^>]+>|[^)\s]+)(?:\s+[\"'][^\"']*[\"'])?\s*\)")
@@ -51,6 +64,30 @@ _BARE_SKILL_PATH = re.compile(
 )
 _SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 _WINDOWS_DRIVE = re.compile(r"^[A-Za-z]:")
+
+
+@dataclass(frozen=True, slots=True)
+class SkillScope:
+    """Whether a skill directory is bundled or supplied externally."""
+
+    kind: Literal["bundled", "external"]
+    package_version: str = ""
+
+    def __post_init__(self) -> None:
+        if self.kind == "bundled" and not self.package_version:
+            msg = "bundled skill scope requires a package version"
+            raise ValueError(msg)
+        if self.kind == "external" and self.package_version:
+            msg = "external skill scope must not set a package version"
+            raise ValueError(msg)
+
+
+EXTERNAL_SKILL_SCOPE = SkillScope(kind="external")
+
+
+def bundled_skill_scope(package_version: str) -> SkillScope:
+    """Build a bundled scope that enforces package-version metadata."""
+    return SkillScope(kind="bundled", package_version=package_version)
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,10 +119,56 @@ class SkillValidationReport:
     issues: tuple[SkillIssue, ...] = ()
 
 
+class SkillValidationError(Exception):
+    """A fail-closed bundled skill discovery failure carrying its report."""
+
+    def __init__(self, report: SkillValidationReport) -> None:
+        super().__init__("Bundled skills could not be loaded.")
+        self.report = report
+
+
+@dataclass(frozen=True, slots=True)
+class _ValidationContext:
+    root: Path
+    skill: str
+    directory_name: str
+    scope: SkillScope
+
+    def issue(
+        self,
+        path: str,
+        message: str,
+        *,
+        field: str | None = None,
+        hint: str | None = None,
+    ) -> SkillIssue:
+        return SkillIssue(
+            skill=self.skill,
+            path=path,
+            message=message,
+            hint=hint,
+            field=field,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class _ReadResult:
+    text: str | None
+    failure: Literal["io", "encoding"] | None = None
+
+
 @contextmanager
 def _bundled_skills_root() -> Generator[Path]:
     with as_file(files("pdikit.skills")) as resource:
         yield Path(resource)
+
+
+def _resolved_directory_name(root: Path) -> str:
+    try:
+        resolved_name = root.resolve().name
+    except OSError:
+        resolved_name = ""
+    return resolved_name or root.name or "."
 
 
 def _is_ignored_directory(path: Path) -> bool:
@@ -114,17 +197,39 @@ def _sort_issues(issues: Sequence[SkillIssue]) -> tuple[SkillIssue, ...]:
     )
 
 
-def _read_text(path: Path) -> tuple[str | None, str | None]:
+def _read_text(path: Path) -> _ReadResult:
     try:
-        return path.read_text(encoding="utf-8"), None
+        return _ReadResult(path.read_text(encoding="utf-8"))
     except UnicodeDecodeError:
-        return None, "File must be valid UTF-8 text."
+        return _ReadResult(None, "encoding")
     except OSError:
-        return None, "File could not be read."
+        return _ReadResult(None, "io")
+
+
+def _read_failure_issue(
+    ctx: _ValidationContext,
+    relative_path: str,
+    result: _ReadResult,
+    *,
+    reference: bool = False,
+) -> SkillIssue:
+    if result.failure == "encoding":
+        message = "File must be valid UTF-8 text."
+        hint = (
+            "Save reference files as UTF-8 text." if reference else "Save SKILL.md as UTF-8 text."
+        )
+    else:
+        message = "File could not be read."
+        hint = (
+            "Check that the reference file is readable and try again."
+            if reference
+            else "Check that SKILL.md is readable and try again."
+        )
+    return ctx.issue(relative_path, message, hint=hint)
 
 
 def _check_budget(
-    skill: str,
+    ctx: _ValidationContext,
     relative_path: str,
     text: str,
 ) -> list[SkillIssue]:
@@ -133,24 +238,18 @@ def _check_budget(
     char_count = len(text)
     if line_count > MAX_FILE_LINES:
         issues.append(
-            SkillIssue(
-                skill=skill,
-                path=relative_path,
-                message=(
-                    f"{relative_path} has {line_count} lines; the budget is {MAX_FILE_LINES} lines."
-                ),
+            ctx.issue(
+                relative_path,
+                f"{relative_path} has {line_count} lines; the budget is {MAX_FILE_LINES} lines.",
                 hint="Move branch-specific detail into a focused references/*.md file.",
             )
         )
     if char_count > MAX_FILE_CHARS:
         issues.append(
-            SkillIssue(
-                skill=skill,
-                path=relative_path,
-                message=(
-                    f"{relative_path} has {char_count} characters; the budget is "
-                    f"{MAX_FILE_CHARS} characters."
-                ),
+            ctx.issue(
+                relative_path,
+                f"{relative_path} has {char_count} characters; the budget is "
+                f"{MAX_FILE_CHARS} characters.",
                 hint="Shorten the file and move branch-specific detail into a reference file.",
             )
         )
@@ -158,23 +257,25 @@ def _check_budget(
 
 
 def _bundled_layout_issue(
-    skill: str,
+    ctx: _ValidationContext,
     relative: str,
     parts: tuple[str, ...],
-    entry: Path,
+    *,
+    is_dir: bool,
+    is_file: bool,
 ) -> SkillIssue | None:
-    if relative == _SKILL_FILE and entry.is_file():
+    if relative == _SKILL_FILE and is_file:
         return None
-    if relative == _REFERENCES_DIR and entry.is_dir():
+    if relative == _REFERENCES_DIR and is_dir:
         return None
     if (
         len(parts) == _ONE_LEVEL_PARTS
         and parts[0] == _REFERENCES_DIR
-        and entry.is_file()
+        and is_file
         and parts[1].endswith(".md")
     ):
         return None
-    if entry.is_dir():
+    if is_dir:
         message = (
             f"Bundled skill contains unsupported directory '{relative}'; "
             "bundled v1 skills ship only SKILL.md and references/*.md."
@@ -189,141 +290,172 @@ def _bundled_layout_issue(
             f"Bundled skill contains unsupported file '{relative}'; "
             "bundled v1 skills ship only SKILL.md and references/*.md."
         )
-    return SkillIssue(
-        skill=skill,
-        path=relative,
-        message=message,
+    return ctx.issue(
+        relative,
+        message,
         hint="Keep bundled skills Markdown-only: SKILL.md plus references/*.md.",
     )
 
 
 def _external_layout_issue(
-    skill: str,
+    ctx: _ValidationContext,
     relative: str,
     parts: tuple[str, ...],
-    entry: Path,
+    *,
+    is_dir: bool,
+    is_file: bool,
 ) -> SkillIssue | None:
     if not parts or parts[0] != _REFERENCES_DIR:
         return None
-    if relative == _REFERENCES_DIR and not entry.is_dir():
-        return SkillIssue(
-            skill=skill,
-            path=relative,
-            message="'references' must be a directory of Markdown files.",
+    if relative == _REFERENCES_DIR and not is_dir:
+        return ctx.issue(
+            relative,
+            "'references' must be a directory of Markdown files.",
             hint="Move the file into a references/ directory or remove it.",
         )
-    if entry.is_file() and len(parts) > _ONE_LEVEL_PARTS:
-        return SkillIssue(
-            skill=skill,
-            path=relative,
-            message=(f"Reference '{relative}' is nested more than one level below references/."),
+    if is_file and len(parts) > _ONE_LEVEL_PARTS:
+        return ctx.issue(
+            relative,
+            f"Reference '{relative}' is nested more than one level below references/.",
             hint="Keep reference files one directory level below the skill root.",
         )
     return None
 
 
+def _collect_entries(root: Path) -> tuple[Path, ...]:
+    return tuple(sorted(root.rglob("*"), key=lambda item: item.as_posix()))
+
+
 def _layout_issues(
-    root: Path, skill: str, *, bundled: bool
-) -> tuple[list[SkillIssue], tuple[Path, ...]]:
+    ctx: _ValidationContext,
+    entries: tuple[Path, ...],
+) -> list[SkillIssue]:
     issues: list[SkillIssue] = []
-    entries = tuple(sorted(root.rglob("*"), key=lambda item: item.as_posix()))
     for entry in entries:
-        relative = entry.relative_to(root).as_posix()
+        relative = entry.relative_to(ctx.root).as_posix()
         parts = PurePosixPath(relative).parts
-        issue = (
-            _bundled_layout_issue(skill, relative, parts, entry)
-            if bundled
-            else _external_layout_issue(skill, relative, parts, entry)
-        )
+        try:
+            is_dir = entry.is_dir()
+            is_file = entry.is_file()
+        except OSError:
+            issues.append(
+                ctx.issue(
+                    relative,
+                    "Entry could not be inspected.",
+                    hint="Check permissions inside the skill directory and try again.",
+                )
+            )
+            continue
+        issue = _layout_issue(ctx, relative, parts, is_dir=is_dir, is_file=is_file)
         if issue is not None:
             issues.append(issue)
-    return issues, entries
+    return issues
+
+
+def _layout_issue(
+    ctx: _ValidationContext,
+    relative: str,
+    parts: tuple[str, ...],
+    *,
+    is_dir: bool,
+    is_file: bool,
+) -> SkillIssue | None:
+    match ctx.scope.kind:
+        case "bundled":
+            return _bundled_layout_issue(
+                ctx,
+                relative,
+                parts,
+                is_dir=is_dir,
+                is_file=is_file,
+            )
+        case "external":
+            return _external_layout_issue(
+                ctx,
+                relative,
+                parts,
+                is_dir=is_dir,
+                is_file=is_file,
+            )
 
 
 def _validate_frontmatter_values(
+    ctx: _ValidationContext,
     model: SkillFrontmatter,
-    skill: str,
-    directory_name: str,
-    *,
-    bundled: bool,
-    package_version: str | None,
 ) -> list[SkillIssue]:
     issues: list[SkillIssue] = []
-    if model.name != directory_name:
+    if model.name != ctx.directory_name:
         issues.append(
-            SkillIssue(
-                skill=skill,
-                path=_SKILL_FILE,
+            ctx.issue(
+                _SKILL_FILE,
+                f"Frontmatter name '{model.name}' must match directory name "
+                f"'{ctx.directory_name}'.",
                 field="name",
-                message=(
-                    f"Frontmatter name '{model.name}' must match directory name '{directory_name}'."
-                ),
                 hint="Rename the directory or update the name field to match it.",
             )
         )
-    if bundled:
-        if len(model.description) > _BUNDLED_DESCRIPTION_LIMIT:
-            issues.append(
-                SkillIssue(
-                    skill=skill,
-                    path=_SKILL_FILE,
-                    field="description",
-                    message=(
-                        f"Bundled skill description must be at most "
-                        f"{_BUNDLED_DESCRIPTION_LIMIT} characters "
-                        f"(found {len(model.description)})."
-                    ),
-                    hint="Prune the description while keeping the distinct trigger branches.",
-                )
-            )
-        if model.license != BUNDLED_LICENSE:
-            issues.append(
-                SkillIssue(
-                    skill=skill,
-                    path=_SKILL_FILE,
-                    field="license",
-                    message=f"Bundled skill license must be '{BUNDLED_LICENSE}'.",
-                    hint="Set license to MIT.",
-                )
-            )
-        if model.compatibility != BUNDLED_COMPATIBILITY:
-            issues.append(
-                SkillIssue(
-                    skill=skill,
-                    path=_SKILL_FILE,
-                    field="compatibility",
-                    message="Bundled skill compatibility does not match the locked value.",
-                    hint=f"Set compatibility to: {BUNDLED_COMPATIBILITY}",
-                )
-            )
-        if model.allowed_tools is not None:
-            issues.append(
-                SkillIssue(
-                    skill=skill,
-                    path=_SKILL_FILE,
-                    field="allowed-tools",
-                    message="Bundled skills must not set allowed-tools.",
-                    hint="Remove the allowed-tools field.",
-                )
-            )
-        issues.extend(
-            _version_metadata_issues(
-                model,
-                skill,
-                package_version=package_version or __version__,
+    match ctx.scope.kind:
+        case "bundled":
+            issues.extend(_bundled_frontmatter_issues(ctx, model))
+        case "external":
+            pass
+    return issues
+
+
+def _bundled_frontmatter_issues(
+    ctx: _ValidationContext,
+    model: SkillFrontmatter,
+) -> list[SkillIssue]:
+    issues: list[SkillIssue] = []
+    if len(model.description) > BUNDLED_DESCRIPTION_LIMIT:
+        issues.append(
+            ctx.issue(
+                _SKILL_FILE,
+                f"Bundled skill description must be at most "
+                f"{BUNDLED_DESCRIPTION_LIMIT} characters "
+                f"(found {len(model.description)}).",
+                field="description",
+                hint="Prune the description while keeping the distinct trigger branches.",
             )
         )
+    if model.license != BUNDLED_LICENSE:
+        issues.append(
+            ctx.issue(
+                _SKILL_FILE,
+                f"Bundled skill license must be '{BUNDLED_LICENSE}'.",
+                field="license",
+                hint="Set license to MIT.",
+            )
+        )
+    if model.compatibility != BUNDLED_COMPATIBILITY:
+        issues.append(
+            ctx.issue(
+                _SKILL_FILE,
+                "Bundled skill compatibility does not match the locked value.",
+                field="compatibility",
+                hint=f"Set compatibility to: {BUNDLED_COMPATIBILITY}",
+            )
+        )
+    if model.allowed_tools is not None:
+        issues.append(
+            ctx.issue(
+                _SKILL_FILE,
+                "Bundled skills must not set allowed-tools.",
+                field="allowed-tools",
+                hint="Remove the allowed-tools field.",
+            )
+        )
+    issues.extend(_version_metadata_issues(ctx, model))
     return issues
 
 
 def _version_metadata_issues(
+    ctx: _ValidationContext,
     model: SkillFrontmatter,
-    skill: str,
-    *,
-    package_version: str,
 ) -> list[SkillIssue]:
     issues: list[SkillIssue] = []
     metadata = model.metadata or {}
+    package_version = ctx.scope.package_version
     expected = {
         _SKILL_VERSION_KEY: package_version,
         _MIN_CLI_VERSION_KEY: package_version,
@@ -333,24 +465,20 @@ def _version_metadata_issues(
         field = f"metadata.{key}"
         if value is None:
             issues.append(
-                SkillIssue(
-                    skill=skill,
-                    path=_SKILL_FILE,
+                ctx.issue(
+                    _SKILL_FILE,
+                    f"Bundled skill metadata must include '{key}'.",
                     field=field,
-                    message=f"Bundled skill metadata must include '{key}'.",
                     hint=f'Set metadata.{key} to "{package_value}" as a quoted string.',
                 )
             )
         elif value != package_value:
             issues.append(
-                SkillIssue(
-                    skill=skill,
-                    path=_SKILL_FILE,
+                ctx.issue(
+                    _SKILL_FILE,
+                    f"Bundled skill metadata '{key}' is '{value}', but package "
+                    f"version is '{package_value}'.",
                     field=field,
-                    message=(
-                        f"Bundled skill metadata '{key}' is '{value}', but package "
-                        f"version is '{package_value}'."
-                    ),
                     hint=f'Set metadata.{key} to "{package_value}".',
                 )
             )
@@ -387,7 +515,7 @@ def _looks_like_inline_path(value: str) -> bool:
         return False
     if value.startswith(("references/", "scripts/", "assets/", "./", "../")):
         return True
-    return value in {"references", "scripts", "assets"}
+    return value in _SUPPORT_DIRECTORIES
 
 
 def _extract_link_targets(text: str) -> tuple[str, ...]:
@@ -413,36 +541,94 @@ def _extract_link_targets(text: str) -> tuple[str, ...]:
     return tuple(targets)
 
 
-def _validate_target(
+def _is_directory_mention(target: str, normalized: str) -> bool:
+    return target.endswith("/") or normalized in _SUPPORT_DIRECTORIES
+
+
+def _check_candidate_target(
+    ctx: _ValidationContext,
     *,
-    root: Path,
-    skill: str,
+    source_path: str,
+    target: str,
+    normalized: str,
+    candidate: Path,
+) -> list[SkillIssue]:
+    issues: list[SkillIssue] = []
+    try:
+        resolved_candidate = candidate.resolve()
+        resolved_root = ctx.root.resolve()
+        inside_root = resolved_candidate.is_relative_to(resolved_root)
+    except OSError:
+        return [
+            ctx.issue(
+                source_path,
+                f"Reference '{target}' could not be resolved.",
+                hint="Check path spelling and permissions inside the skill directory.",
+            )
+        ]
+    if not inside_root:
+        return [
+            ctx.issue(
+                source_path,
+                f"Reference '{target}' escapes the skill root.",
+                hint="Point to a file inside the skill directory.",
+            )
+        ]
+    try:
+        is_dir = candidate.is_dir()
+        is_file = candidate.is_file()
+    except OSError:
+        return [
+            ctx.issue(
+                source_path,
+                f"Reference '{target}' could not be read.",
+                hint="Check path spelling and permissions inside the skill directory.",
+            )
+        ]
+    if is_dir:
+        if not _is_directory_mention(target, normalized):
+            issues.append(
+                ctx.issue(
+                    source_path,
+                    f"Reference '{target}' must point to a file, not a directory.",
+                    hint="Use a file path such as references/example.md.",
+                )
+            )
+        return issues
+    if not is_file:
+        issues.append(
+            ctx.issue(
+                source_path,
+                f"Reference '{target}' does not resolve to a file or directory in the skill root.",
+                hint="Fix the pointer or add the missing referenced file.",
+            )
+        )
+    return issues
+
+
+def _validate_target(
+    ctx: _ValidationContext,
     source_path: str,
     target: str,
 ) -> tuple[list[SkillIssue], str | None]:
     issues: list[SkillIssue] = []
     if target.startswith(("/", "\\")) or _WINDOWS_DRIVE.match(target) or "\\" in target:
         issues.append(
-            SkillIssue(
-                skill=skill,
-                path=source_path,
-                message=(
-                    f"Reference '{target}' must be a relative POSIX path inside the skill root."
-                ),
+            ctx.issue(
+                source_path,
+                f"Reference '{target}' must be a relative POSIX path inside the skill root.",
                 hint="Use a relative path such as references/example.md.",
             )
         )
         return issues, None
-    path = PurePosixPath(target)
-    parts = path.parts
+    parts = PurePosixPath(target).parts
     if not parts:
         return issues, None
     if ".." in parts:
         issues.append(
-            SkillIssue(
-                skill=skill,
-                path=source_path,
-                message=f"Reference '{target}' must not contain '..' path segments.",
+            ctx.issue(
+                source_path,
+                f"Reference '{target}' must not contain '..' path segments.",
                 hint="Point to a file inside the skill root without escaping it.",
             )
         )
@@ -450,61 +636,33 @@ def _validate_target(
     normalized = "/".join(part for part in parts if part not in {".", ""})
     if len(parts) > _ONE_LEVEL_PARTS:
         issues.append(
-            SkillIssue(
-                skill=skill,
-                path=source_path,
-                message=(
-                    f"Reference '{target}' must be at most one directory level below the "
-                    "skill root."
-                ),
+            ctx.issue(
+                source_path,
+                f"Reference '{target}' must be at most one directory level below the skill root.",
                 hint="Keep references in references/*.md or another top-level support directory.",
             )
         )
-    candidate = root.joinpath(*parts)
-    try:
-        resolved_candidate = candidate.resolve()
-        resolved_root = root.resolve()
-        inside_root = resolved_candidate.is_relative_to(resolved_root)
-    except OSError:
-        inside_root = False
-    if not inside_root:
-        issues.append(
-            SkillIssue(
-                skill=skill,
-                path=source_path,
-                message=f"Reference '{target}' escapes the skill root.",
-                hint="Point to a file inside the skill directory.",
-            )
+    issues.extend(
+        _check_candidate_target(
+            ctx,
+            source_path=source_path,
+            target=target,
+            normalized=normalized,
+            candidate=ctx.root.joinpath(*parts),
         )
-        return issues, normalized
-    if not candidate.is_file():
-        issues.append(
-            SkillIssue(
-                skill=skill,
-                path=source_path,
-                message=f"Reference '{target}' does not resolve to a file in the skill root.",
-                hint="Fix the pointer or add the missing referenced file.",
-            )
-        )
+    )
     return issues, normalized
 
 
 def _validate_markdown_links(
-    root: Path,
-    skill: str,
+    ctx: _ValidationContext,
     markdown_files: dict[str, str],
 ) -> tuple[list[SkillIssue], set[str]]:
     issues: list[SkillIssue] = []
     skill_md_targets: set[str] = set()
     for source_path, text in markdown_files.items():
-        link_text = text
-        for target in _extract_link_targets(link_text):
-            target_issues, normalized = _validate_target(
-                root=root,
-                skill=skill,
-                source_path=source_path,
-                target=target,
-            )
+        for target in _extract_link_targets(text):
+            target_issues, normalized = _validate_target(ctx, source_path, target)
             issues.extend(target_issues)
             if (
                 source_path == _SKILL_FILE
@@ -515,121 +673,145 @@ def _validate_markdown_links(
     return issues, skill_md_targets
 
 
-def _missing_skill_file_issues(root: Path, skill: str) -> list[SkillIssue]:
-    case_matches = [
-        entry.name
-        for entry in root.iterdir()
-        if entry.is_file() and entry.name.casefold() == _SKILL_FILE.casefold()
-    ]
+def _missing_skill_file_issues(ctx: _ValidationContext) -> list[SkillIssue]:
+    try:
+        entries = tuple(ctx.root.iterdir())
+    except OSError:
+        return [
+            ctx.issue(
+                ".",
+                "Skill directory could not be read.",
+                hint="Check that the skill directory is readable and try again.",
+            )
+        ]
+    case_matches: list[str] = []
+    for entry in entries:
+        if entry.name.casefold() != _SKILL_FILE.casefold():
+            continue
+        try:
+            is_file = entry.is_file()
+        except OSError:
+            is_file = False
+        if is_file:
+            case_matches.append(entry.name)
     if case_matches:
         actual = min(case_matches)
         return [
-            SkillIssue(
-                skill=skill,
-                path=actual,
-                message=(
-                    f"Skill entry file must be named exactly '{_SKILL_FILE}', not '{actual}'."
-                ),
+            ctx.issue(
+                actual,
+                f"Skill entry file must be named exactly '{_SKILL_FILE}', not '{actual}'.",
                 hint=f"Rename '{actual}' to '{_SKILL_FILE}'.",
             )
         ]
     return [
-        SkillIssue(
-            skill=skill,
-            path=_SKILL_FILE,
-            message=f"Skill directory is missing '{_SKILL_FILE}' at its root.",
+        ctx.issue(
+            _SKILL_FILE,
+            f"Skill directory is missing '{_SKILL_FILE}' at its root.",
             hint="Add a SKILL.md with YAML frontmatter and Markdown instructions.",
         )
     ]
 
 
 def _skill_file_issues(
+    ctx: _ValidationContext,
     skill_file: Path,
-    skill: str,
-    directory_name: str,
-    *,
-    bundled: bool,
-    package_version: str | None,
 ) -> tuple[list[SkillIssue], str | None]:
-    skill_text, read_error = _read_text(skill_file)
-    if skill_text is None:
-        return [
-            SkillIssue(
-                skill=skill,
-                path=_SKILL_FILE,
-                message=read_error or "SKILL.md could not be read.",
-                hint="Save SKILL.md as UTF-8 text.",
-            )
-        ], None
-    issues = _check_budget(skill, _SKILL_FILE, skill_text)
+    read_result = _read_text(skill_file)
+    if read_result.text is None:
+        return [_read_failure_issue(ctx, _SKILL_FILE, read_result)], None
+    skill_text = read_result.text
+    issues = _check_budget(ctx, _SKILL_FILE, skill_text)
     parsed = parse_frontmatter(skill_text)
     issues.extend(
-        SkillIssue(
-            skill=skill,
-            path=_SKILL_FILE,
+        ctx.issue(
+            _SKILL_FILE,
+            frontmatter_issue.message,
             field=frontmatter_issue.field,
-            message=frontmatter_issue.message,
             hint=frontmatter_issue.hint,
         )
         for frontmatter_issue in parsed.issues
     )
     if parsed.model is not None:
-        issues.extend(
-            _validate_frontmatter_values(
-                parsed.model,
-                skill,
-                directory_name,
-                bundled=bundled,
-                package_version=package_version,
-            )
-        )
+        issues.extend(_validate_frontmatter_values(ctx, parsed.model))
     return issues, parsed.body
 
 
 def _read_reference_files(
-    root: Path,
-    skill: str,
+    ctx: _ValidationContext,
     entries: tuple[Path, ...],
 ) -> tuple[list[SkillIssue], dict[str, str], list[str]]:
     issues: list[SkillIssue] = []
     markdown_files: dict[str, str] = {}
     reference_files: list[str] = []
+    try:
+        resolved_root = ctx.root.resolve()
+    except OSError:
+        issues.append(
+            ctx.issue(
+                ".",
+                "Skill directory could not be resolved.",
+                hint="Check that the skill directory is readable and try again.",
+            )
+        )
+        return issues, markdown_files, reference_files
     for entry in entries:
-        if not entry.is_file():
-            continue
-        relative = entry.relative_to(root).as_posix()
+        relative = entry.relative_to(ctx.root).as_posix()
         parts = PurePosixPath(relative).parts
         if not parts or parts[0] != _REFERENCES_DIR or len(parts) < _ONE_LEVEL_PARTS:
             continue
-        reference_files.append(relative)
-        if not relative.endswith(".md"):
-            continue
-        text, reference_error = _read_text(entry)
-        if text is None:
+        try:
+            is_file = entry.is_file()
+        except OSError:
             issues.append(
-                SkillIssue(
-                    skill=skill,
-                    path=relative,
-                    message=reference_error or "Reference file could not be read.",
-                    hint="Save reference files as UTF-8 Markdown.",
+                ctx.issue(
+                    relative,
+                    "Reference file could not be inspected.",
+                    hint="Check permissions inside the references directory and try again.",
                 )
             )
             continue
-        markdown_files[relative] = text
-        issues.extend(_check_budget(skill, relative, text))
+        if not is_file:
+            continue
+        reference_files.append(relative)
+        try:
+            inside_root = entry.resolve().is_relative_to(resolved_root)
+        except OSError:
+            issues.append(
+                ctx.issue(
+                    relative,
+                    f"Reference file '{relative}' could not be resolved.",
+                    hint="Check permissions inside the references directory and try again.",
+                )
+            )
+            continue
+        if not inside_root:
+            issues.append(
+                ctx.issue(
+                    relative,
+                    f"Reference file '{relative}' escapes the skill root.",
+                    hint="Move the reference file inside the skill directory.",
+                )
+            )
+            continue
+        read_result = _read_text(entry)
+        if read_result.text is None:
+            issues.append(_read_failure_issue(ctx, relative, read_result, reference=True))
+            continue
+        issues.extend(_check_budget(ctx, relative, read_result.text))
+        if relative.endswith(".md"):
+            markdown_files[relative] = read_result.text
     return issues, markdown_files, reference_files
 
 
 def _orphan_reference_issues(
-    skill: str,
+    ctx: _ValidationContext,
     reference_files: list[str],
     pointed_references: set[str],
 ) -> list[SkillIssue]:
     return [
-        SkillIssue(
-            skill=skill,
-            path=reference,
-            message=f"Reference file '{reference}' is not linked from SKILL.md.",
+        ctx.issue(
+            reference,
+            f"Reference file '{reference}' is not linked from SKILL.md.",
             hint="Link it from SKILL.md with a sentence naming when to load the reference.",
         )
         for reference in sorted(reference_files)
@@ -640,50 +822,132 @@ def _orphan_reference_issues(
 def validate_skill_directory(
     root: Path,
     *,
-    bundled: bool = False,
-    package_version: str | None = None,
+    scope: SkillScope = EXTERNAL_SKILL_SCOPE,
 ) -> tuple[SkillIssue, ...]:
     """Validate one skill directory and return its sorted issues."""
-    skill = root.name or "."
-    issues, entries = _layout_issues(root, skill, bundled=bundled)
-    skill_file = root / _SKILL_FILE
-    if not skill_file.is_file():
-        issues.extend(_missing_skill_file_issues(root, skill))
-        return _sort_issues(issues)
-    file_issues, body = _skill_file_issues(
-        skill_file,
-        skill,
-        root.name,
-        bundled=bundled,
-        package_version=package_version,
+    directory_name = _resolved_directory_name(root)
+    ctx = _ValidationContext(
+        root=root,
+        skill=directory_name,
+        directory_name=directory_name,
+        scope=scope,
     )
+    try:
+        entries = _collect_entries(root)
+    except OSError:
+        return (
+            ctx.issue(
+                ".",
+                "Skill directory could not be read.",
+                hint="Check that the skill directory is readable and try again.",
+            ),
+        )
+    issues = _layout_issues(ctx, entries)
+    skill_file = root / _SKILL_FILE
+    try:
+        has_skill_file = skill_file.is_file()
+    except OSError:
+        has_skill_file = False
+    if not has_skill_file:
+        issues.extend(_missing_skill_file_issues(ctx))
+        return _sort_issues(issues)
+    file_issues, body = _skill_file_issues(ctx, skill_file)
     issues.extend(file_issues)
     if body is None:
         return _sort_issues(issues)
-    reference_issues, reference_markdown, reference_files = _read_reference_files(
-        root,
-        skill,
-        entries,
-    )
+    reference_issues, reference_markdown, reference_files = _read_reference_files(ctx, entries)
     issues.extend(reference_issues)
     markdown_files: dict[str, str] = {_SKILL_FILE: body, **reference_markdown}
-    link_issues, pointed_references = _validate_markdown_links(root, skill, markdown_files)
+    link_issues, pointed_references = _validate_markdown_links(ctx, markdown_files)
     issues.extend(link_issues)
-    issues.extend(_orphan_reference_issues(skill, reference_files, pointed_references))
+    issues.extend(_orphan_reference_issues(ctx, reference_files, pointed_references))
     return _sort_issues(issues)
+
+
+def _catalogue_issues(found_names: Sequence[str]) -> list[SkillIssue]:
+    found = set(found_names)
+    expected = set(BUNDLED_SKILL_NAMES)
+    missing_issues = [
+        SkillIssue(
+            skill=missing,
+            path=".",
+            message=f"Required bundled skill directory '{missing}' is missing.",
+            hint="Restore the bundled skill under src/pdikit/skills.",
+        )
+        for missing in BUNDLED_SKILL_NAMES
+        if missing not in found
+    ]
+    extra_issues = [
+        SkillIssue(
+            skill=extra,
+            path=".",
+            message=(
+                f"Unexpected bundled skill directory '{extra}' is not in the locked v1 catalogue."
+            ),
+            hint=f"Keep only these bundled skills: {', '.join(BUNDLED_SKILL_NAMES)}.",
+        )
+        for extra in sorted(found - expected)
+    ]
+    return [*missing_issues, *extra_issues]
 
 
 def list_bundled_skills() -> tuple[SkillMetadata, ...]:
     """Return metadata for every bundled skill in deterministic name order."""
     with _bundled_skills_root() as root:
+        try:
+            directories = _bundled_skill_directories(root)
+        except OSError:
+            report = SkillValidationReport(
+                issues=(
+                    SkillIssue(
+                        skill="bundled",
+                        path=".",
+                        message="Bundled skills directory could not be read.",
+                        hint="Reinstall pdikit or check package files.",
+                    ),
+                )
+            )
+            raise SkillValidationError(report) from None
+        issues = _catalogue_issues(tuple(directory.name for directory in directories))
         skills: list[SkillMetadata] = []
-        for directory in _bundled_skill_directories(root):
-            skill_file = directory / _SKILL_FILE
-            text, _ = _read_text(skill_file)
-            if text is None:
+        scope = bundled_skill_scope(__version__)
+        for directory in directories:
+            if directory.name not in BUNDLED_SKILL_NAMES:
                 continue
-            parsed = parse_frontmatter(text)
+            ctx = _ValidationContext(
+                root=directory,
+                skill=directory.name,
+                directory_name=directory.name,
+                scope=scope,
+            )
+            skill_file = directory / _SKILL_FILE
+            if not skill_file.is_file():
+                issues.extend(_missing_skill_file_issues(ctx))
+                continue
+            read_result = _read_text(skill_file)
+            if read_result.text is None:
+                issues.append(_read_failure_issue(ctx, _SKILL_FILE, read_result))
+                continue
+            parsed = parse_frontmatter(read_result.text)
+            if parsed.issues:
+                issues.extend(
+                    ctx.issue(
+                        _SKILL_FILE,
+                        frontmatter_issue.message,
+                        field=frontmatter_issue.field,
+                        hint=frontmatter_issue.hint,
+                    )
+                    for frontmatter_issue in parsed.issues
+                )
             if parsed.model is None:
+                if not parsed.issues:
+                    issues.append(
+                        ctx.issue(
+                            _SKILL_FILE,
+                            "SKILL.md frontmatter could not be parsed.",
+                            hint="Check the Agent Skills frontmatter fields and YAML syntax.",
+                        )
+                    )
                 continue
             metadata = parsed.model.metadata or {}
             skills.append(
@@ -694,22 +958,35 @@ def list_bundled_skills() -> tuple[SkillMetadata, ...]:
                     min_cli_version=metadata.get(_MIN_CLI_VERSION_KEY),
                 )
             )
+        if issues:
+            raise SkillValidationError(SkillValidationReport(issues=_sort_issues(issues)))
         return tuple(sorted(skills, key=lambda skill: skill.name))
 
 
 def validate_bundled_skills(package_version: str = __version__) -> SkillValidationReport:
-    """Validate all bundled skill directories with package version matching."""
+    """Validate the locked bundled skill catalogue with package version matching."""
+    scope = bundled_skill_scope(package_version)
     issues: list[SkillIssue] = []
     validated: list[str] = []
     with _bundled_skills_root() as root:
-        for directory in _bundled_skill_directories(root):
-            directory_issues = validate_skill_directory(
-                directory,
-                bundled=True,
-                package_version=package_version,
+        try:
+            directories = _bundled_skill_directories(root)
+        except OSError:
+            return SkillValidationReport(
+                issues=(
+                    SkillIssue(
+                        skill="bundled",
+                        path=".",
+                        message="Bundled skills directory could not be read.",
+                        hint="Reinstall pdikit or check package files.",
+                    ),
+                )
             )
+        issues.extend(_catalogue_issues(tuple(directory.name for directory in directories)))
+        for directory in directories:
+            directory_issues = validate_skill_directory(directory, scope=scope)
             issues.extend(directory_issues)
-            if not directory_issues:
+            if directory.name in BUNDLED_SKILL_NAMES and not directory_issues:
                 validated.append(directory.name)
     return SkillValidationReport(
         validated=tuple(sorted(validated)),
@@ -722,8 +999,12 @@ def validate_external_skills(paths: Sequence[Path]) -> SkillValidationReport:
     issues: list[SkillIssue] = []
     validated: list[str] = []
     for path in paths:
-        display = path.name or "."
-        if not path.exists() or not path.is_dir():
+        try:
+            is_dir = path.is_dir()
+        except OSError:
+            is_dir = False
+        if not is_dir:
+            display = path.name or "."
             issues.append(
                 SkillIssue(
                     skill=display,
@@ -733,10 +1014,10 @@ def validate_external_skills(paths: Sequence[Path]) -> SkillValidationReport:
                 )
             )
             continue
-        directory_issues = validate_skill_directory(path, bundled=False)
+        directory_issues = validate_skill_directory(path, scope=EXTERNAL_SKILL_SCOPE)
         issues.extend(directory_issues)
         if not directory_issues:
-            validated.append(display)
+            validated.append(_resolved_directory_name(path))
     return SkillValidationReport(
         validated=tuple(validated),
         issues=_sort_issues(issues),

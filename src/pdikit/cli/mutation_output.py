@@ -25,11 +25,15 @@ if TYPE_CHECKING:
     from pdikit.domain.change_plan import ChangePlan
 
 __all__ = [
+    "MUTATION_PAYLOAD_KEYS",
+    "build_mutation_payload",
     "emit_mutation_success",
     "plan_payload",
     "raise_mutation_failure",
     "render_plan_human",
 ]
+
+MUTATION_PAYLOAD_KEYS = ("plan", "applied", "changed_files")
 
 
 def plan_payload(plan: ChangePlan) -> ContractPlan:
@@ -95,13 +99,18 @@ def render_plan_human(result: MutationResult) -> str:
     return "\n".join(lines)
 
 
-def emit_mutation_success(command: str, result: MutationResult, *, json_output: bool) -> None:
-    """Emit the successful JSON envelope or human plan summary and warnings."""
-    payload: dict[str, JsonValue] = {
+def build_mutation_payload(result: MutationResult) -> dict[str, JsonValue]:
+    """Build the deterministic JSON ``data`` payload for a successful mutation."""
+    return {
         "plan": plan_payload(result.plan).model_dump(mode="json"),
         "applied": result.applied,
         "changed_files": [str(item) for item in result.changed_files],
     }
+
+
+def emit_mutation_success(command: str, result: MutationResult, *, json_output: bool) -> None:
+    """Emit the successful JSON envelope or human plan summary and warnings."""
+    payload = build_mutation_payload(result)
     warning_models = to_contract_diagnostics(result.warnings)
     if json_output:
         envelope = envelope_success(command, payload, warnings=warning_models)

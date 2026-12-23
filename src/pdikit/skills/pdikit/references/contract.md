@@ -43,11 +43,18 @@ A location object has `file` (model-relative POSIX document id), `start`, and `e
 Each position has 1-based `line` and `column` plus a 0-based code-point `offset`;
 `end` is exclusive. Locations never contain absolute paths.
 
-Mutation payloads include a change plan with `changes`; each change has `operation`,
-`target`, `files`, `before`, and `after`. Targets carry `kind`, `name`, and optional
-`table`; file entries carry model-relative `path` and `summary`. Dry-run results leave
-files untouched. Validation failure uses code `validation.failed` with the hard
-diagnostics attached; warnings stay in the top-level `warnings` array.
+`model validate` success payloads carry `data.valid`, `data.error_count`, and
+`data.warning_count`; advisory diagnostics stay in the top-level `warnings` array.
+Validation failure uses code `validation.failed` with the hard diagnostics attached to
+`error.diagnostics`, while warnings stay in top-level `warnings`.
+
+Mutation success payloads carry `data.plan`, `data.applied`, and `data.changed_files`.
+The `data.plan` object has `plan.changes`, each with `operation`, `target`, `files`,
+`before`, and `after`, plus `plan.diagnostics` for plan diagnostics. Targets carry
+`kind`, `name`, and optional `table`; file entries carry model-relative `path` and
+`summary`. `data.applied` is `false` for `--dry-run`, which leaves files untouched;
+`data.changed_files` lists changed model-relative paths and is empty for a no-op.
+Advisory warnings also appear in the top-level `warnings` array.
 
 ## Exit codes
 

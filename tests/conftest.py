@@ -1,0 +1,72 @@
+"""Shared test fixtures for skills content and filesystem helpers."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import pytest
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
+
+LOCKED_DESCRIPTIONS = {
+    "pdikit": (
+        "Author a local Power BI TMDL semantic model with the pdikit CLI: locate and inspect "
+        "the model, plan edits, apply, and validate. Routes to the measure-authoring, "
+        "model-editing, and model-validation skills and states the shared dry-run, JSON, and "
+        "exit-code contract."
+    ),
+    "pdikit-measure-authoring": (
+        "Add, update, or delete DAX measures in a pdikit semantic model: author expressions, "
+        "format strings, descriptions, and display folders, then validate measure references."
+    ),
+    "pdikit-model-editing": (
+        "Add, update, or delete tables, columns, and relationships in a pdikit semantic model, "
+        "including data types, sort-by columns, cardinality, and model.tmdl ref synchronization."
+    ),
+    "pdikit-model-validation": (
+        "Validate a pdikit semantic model, interpret TMDL and DAX diagnostics, fix hard errors "
+        "and advisory warnings, and confirm a clean validation result."
+    ),
+}
+COMPATIBILITY = "Requires the pdikit CLI on PATH; operates offline on local TMDL semantic models."
+
+
+def _write_skill(
+    root: Path,
+    *,
+    skill_md: str | None = None,
+    frontmatter: str | None = None,
+    body: str = "# Skill\n\nBody text.\n",
+    files: dict[str, str] | None = None,
+) -> Path:
+    root.mkdir(parents=True, exist_ok=True)
+    if skill_md is None:
+        if frontmatter is None:
+            frontmatter = (
+                "---\n"
+                f"name: {root.name}\n"
+                "description: Valid skill description.\n"
+                "license: MIT\n"
+                "---\n"
+            )
+        skill_md = frontmatter + body
+    (root / "SKILL.md").write_text(skill_md, encoding="utf-8")
+    for relative, content in (files or {}).items():
+        target = root / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+    return root
+
+
+@pytest.fixture
+def locked_descriptions() -> dict[str, str]:
+    """Return the locked bundled skill descriptions."""
+    return dict(LOCKED_DESCRIPTIONS)
+
+
+@pytest.fixture
+def write_skill() -> Callable[..., Path]:
+    """Return the shared skill-directory writer helper."""
+    return _write_skill

@@ -2,21 +2,25 @@
 
 from __future__ import annotations
 
-from io import StringIO
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import click
-from rich.console import Console
 from rich.table import Table as RichTable
 
 from pdikit.cli.base import PdikitCommand
-from pdikit.cli.render import envelope_success, format_envelope_json
+from pdikit.cli.render import (
+    envelope_success,
+    format_envelope_json,
+    pluralize,
+    render_rich,
+)
 from pdikit.contract import Diagnostic
 from pdikit.errors import PdikitError
-from pdikit.skills.validator import (
+from pdikit.skills import (
     SkillIssue,
     SkillMetadata,
+    SkillValidationError,
     SkillValidationReport,
     list_bundled_skills,
     validate_bundled_skills,
@@ -40,10 +44,6 @@ _LIST_COMMAND = "skills list"
 _VALIDATE_COMMAND = "skills validate"
 
 
-def _plural(count: int, singular: str, plural: str) -> str:
-    return singular if count == 1 else plural
-
-
 def build_skills_list_payload(skills: Sequence[SkillMetadata]) -> dict[str, JsonValue]:
     """Build the deterministic JSON payload for ``skills list``."""
     return {
@@ -62,7 +62,7 @@ def build_skills_list_payload(skills: Sequence[SkillMetadata]) -> dict[str, Json
 def build_skills_validate_payload(report: SkillValidationReport) -> dict[str, JsonValue]:
     """Build the deterministic JSON payload for ``skills validate``."""
     return {
-        "valid": True,
+        "valid": not report.issues,
         "skill_count": len(report.validated),
         "skills": list(report.validated),
     }
@@ -80,17 +80,7 @@ def render_skills_list_human(skills: Sequence[SkillMetadata]) -> str:
             skill.skill_version or "",
             skill.description,
         )
-    buffer = StringIO()
-    console = Console(
-        file=buffer,
-        force_terminal=False,
-        color_system=None,
-        no_color=True,
-        width=400,
-        soft_wrap=False,
-    )
-    console.print(table)
-    return buffer.getvalue()
+    return render_rich((table,))
 
 
 def _issue_message(issue: SkillIssue) -> str:
@@ -118,7 +108,7 @@ def _raise_validation_failure(report: SkillValidationReport) -> None:
         for issue in report.issues
     )
     count = len(report.issues)
-    noun = _plural(count, "issue", "issues")
+    noun = pluralize(count, "issue", "issues")
     raise PdikitError(
         code="skills.validation-failed",
         message=f"Skill validation failed with {count} {noun}.",
@@ -128,10 +118,28 @@ def _raise_validation_failure(report: SkillValidationReport) -> None:
     )
 
 
+def _display_supplied_path(path: Path) -> str:
+    if path.is_absolute():
+        try:
+            return path.resolve().relative_to(Path.cwd().resolve()).as_posix()
+        except OSError, ValueError:
+            return path.name or "."
+    if path == Path():
+        try:
+            return path.resolve().name or "."
+        except OSError:
+            return "."
+    return path.as_posix()
+
+
 def _skills_list(*, json_output: bool) -> None:
     report = validate_bundled_skills()
     _raise_validation_failure(report)
-    skills = list_bundled_skills()
+    try:
+        skills = list_bundled_skills()
+    except SkillValidationError as exc:
+        _raise_validation_failure(exc.report)
+        return
     if json_output:
         envelope = envelope_success(_LIST_COMMAND, build_skills_list_payload(skills))
         click.echo(format_envelope_json(envelope))
@@ -146,10 +154,11 @@ def _skills_validate(paths: Sequence[Path], *, json_output: bool) -> None:
         envelope = envelope_success(_VALIDATE_COMMAND, build_skills_validate_payload(report))
         click.echo(format_envelope_json(envelope))
         return
-    for name in report.validated:
+    labels = tuple(_display_supplied_path(path) for path in paths) if paths else report.validated
+    for name in labels:
         click.echo(f"Valid skill: {name}")
     count = len(report.validated)
-    noun = _plural(count, "skill", "skills")
+    noun = pluralize(count, "skill", "skills")
     click.echo(f"Skill validation passed: {count} {noun}.")
 
 
@@ -169,7 +178,7 @@ def skills_list_command(*, json_output: bool) -> None:
     cls=PdikitCommand,
     help="Validate bundled or external Agent Skills.",
 )
-@click.argument("paths", nargs=-1, type=click.Path(path_type=Path))
+@click.argument("paths", nargs=-1, type=click.Path(path_type=Path, readable=False))
 @click.option("--json", "json_output", is_flag=True, help="Emit a JSON envelope on stdout.")
 def skills_validate_command(paths: tuple[Path, ...], *, json_output: bool) -> None:
     """Run ``pdikit skills validate``."""
