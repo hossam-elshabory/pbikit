@@ -743,3 +743,126 @@ def test_measure_delete_without_final_newline_preserves_trailing_bytes(tmp_path:
     assert table_file.read_bytes() == (
         b"table T\n\tcolumn A\n\t\tdataType: int64\n\n\tmeasure N = 2"
     )
+
+
+def test_measure_update_allows_unrelated_duplicate_property_in_other_measure(
+    tmp_path: Path,
+) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        (
+            "table T\n"
+            "\tcolumn A\n"
+            "\t\tdataType: int64\n"
+            "\n"
+            "\tmeasure M = SUM(T[A])\n"
+            "\n"
+            "\tmeasure Other = 1\n"
+            '\t\tformatString: "0"\n'
+            '\t\tformatString: "0.0"\n'
+        ),
+    )
+    result = _invoke(
+        "update",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "M",
+        "--format-string",
+        "#,0",
+        "--json",
+    )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert any(item["id"] == "tmdl.duplicate-property" for item in payload["warnings"])
+    assert (
+        (model / "definition" / "tables" / "T.tmdl")
+        .read_text(encoding="utf-8")
+        .endswith(
+            '\tmeasure M = SUM(T[A])\n\t\tformatString: "#,0"\n'
+            "\n"
+            "\tmeasure Other = 1\n"
+            '\t\tformatString: "0"\n'
+            '\t\tformatString: "0.0"\n'
+        )
+    )
+
+
+def test_measure_update_appends_property_at_eof_without_final_newline(tmp_path: Path) -> None:
+    model = _write_model(tmp_path / "M.SemanticModel", "")
+    table_file = model / "definition" / "tables" / "T.tmdl"
+    table_file.write_bytes(b"table T\n\tcolumn A\n\t\tdataType: int64\n\n\tmeasure M = 1")
+    result = _invoke(
+        "update",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "M",
+        "--is-hidden",
+        "--json",
+    )
+    assert result.exit_code == 0, result.output
+    assert table_file.read_bytes() == (
+        b"table T\n\tcolumn A\n\t\tdataType: int64\n\n\tmeasure M = 1\n\t\tisHidden"
+    )
+
+
+def test_measure_update_rejects_conflicting_expression_flags(tmp_path: Path) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        ("table T\n\tcolumn A\n\t\tdataType: int64\n\n\tmeasure M = 1\n"),
+    )
+    expression_file = tmp_path / "expr.dax"
+    expression_file.write_text("2\n", encoding="utf-8")
+    result = _invoke(
+        "update",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "M",
+        "--expression",
+        "2",
+        "--expression-file",
+        str(expression_file),
+        "--json",
+    )
+    assert result.exit_code == 2
+    assert json.loads(result.stdout)["error"]["code"] == "cli.usage.conflicting-options"
+
+
+def test_measure_update_edits_measure_declared_in_secondary_table_document(
+    tmp_path: Path,
+) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        "table T\n\tcolumn A\n\t\tdataType: int64\n",
+    )
+    (model / "definition" / "tables" / "T2.tmdl").write_text(
+        "table T\n\n\tmeasure M = 1\n",
+        encoding="utf-8",
+    )
+    result = _invoke(
+        "update",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "M",
+        "--expression",
+        "2",
+        "--json",
+    )
+    assert result.exit_code == 0, result.output
+    assert (model / "definition" / "tables" / "T.tmdl").read_text(encoding="utf-8") == (
+        "table T\n\tcolumn A\n\t\tdataType: int64\n"
+    )
+    assert (model / "definition" / "tables" / "T2.tmdl").read_text(encoding="utf-8") == (
+        "table T\n\n\tmeasure M = 2\n"
+    )

@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING
 from pdikit.application.measure_targets import (
     expression_empty_diagnostic,
     indent_unit,
-    primary_table_site,
     require_measure_site,
     table_sites,
 )
@@ -58,9 +57,12 @@ CLEARABLE_MEASURE_FIELDS = (
     "is-hidden",
 )
 
-_PROPERTY_FIELDS = (
-    ("format-string", "formatString"),
-    ("display-folder", "displayFolder"),
+_AMBIGUITY_ERROR_IDS = frozenset(
+    {
+        "model.duplicate-declaration",
+        "model.duplicate-child",
+        "tmdl.duplicate-property",
+    }
 )
 
 
@@ -202,10 +204,6 @@ def _child_line_range(document: TmdlDocument, child: TmdlNode) -> tuple[int, int
     return start, end
 
 
-def _find_property(node: TmdlNode, key: str) -> TmdlNode | None:
-    return node.find_property(key)
-
-
 def _find_flag(node: TmdlNode, key: str) -> TmdlNode | None:
     wanted = key.casefold()
     return next(
@@ -337,7 +335,7 @@ class _UpdateEdits:
         *,
         clear: bool,
     ) -> None:
-        prop = _find_property(self.node, canonical_key)
+        prop = self.node.find_property(canonical_key)
         if desired is not None:
             if prop is not None:
                 if prop.value != desired:
@@ -352,7 +350,7 @@ class _UpdateEdits:
             self.replacements.append(LineReplacement(start, end, ()))
 
     def add_hidden(self, *, desired: bool | None, clear: bool) -> None:
-        prop = _find_property(self.node, "isHidden")
+        prop = self.node.find_property("isHidden")
         flag = _find_flag(self.node, "isHidden")
         if desired is None:
             if clear:
@@ -410,10 +408,43 @@ def _resolve_measure_target(
             message=f"Table '{table_name}' was not found.",
             hint="Pass --table with an existing table name.",
         )
-    primary_table_site(loaded, table.name, baseline_errors)
     name = ObjectName(measure_name)
-    site = require_measure_site(table.name, name, table_sites(loaded, table.name))
+    sites = table_sites(loaded, table.name)
+    if not sites:
+        raise PlanRefusedError(
+            code="table.not-found",
+            message=f"Table '{table_name}' was not found.",
+            hint="Pass --table with an existing table name.",
+        )
+    ambiguity = _target_ambiguity_errors(table.name, name, baseline_errors)
+    if ambiguity:
+        raise PlanRefusedError(
+            code="validation.failed",
+            message=f"Validation failed with {len(ambiguity)} error(s).",
+            hint="Fix the ambiguous declaration or property and retry the mutation.",
+            diagnostics=ambiguity,
+        )
+    site = require_measure_site(table.name, name, sites)
     return _ResolvedTarget(table=table, measure_name=name, site=site)
+
+
+def _target_ambiguity_errors(
+    table_name: ObjectName,
+    measure_name: ObjectName,
+    baseline_errors: tuple[Diagnostic, ...],
+) -> tuple[Diagnostic, ...]:
+    measure_label = f"measure '{measure_name.key}'"
+    table_label = f"table '{table_name.key}'"
+    related: list[Diagnostic] = []
+    for diagnostic in baseline_errors:
+        if diagnostic.id not in _AMBIGUITY_ERROR_IDS:
+            continue
+        message = diagnostic.message.casefold()
+        mentions_measure = measure_label in message
+        mentions_table = diagnostic.id == "model.duplicate-declaration" and table_label in message
+        if mentions_measure or mentions_table:
+            related.append(diagnostic)
+    return tuple(related)
 
 
 def _normalize_update_expression(expression: str | None) -> str | None:
