@@ -6,7 +6,7 @@ Related documents:
 - `GLOSSARY.md` defines domain vocabulary; use these terms in code, tests, and diagnostics.
 - `docs/adr/0001-lossless-tmdl-document-edits.md` and `docs/adr/0002-two-narrow-ports-and-tmdl-local-store.md` are architectural decisions.
 - `CONTRIBUTING.md` owns the development workflow and test policy; its rules are part of these standards.
-- `README.md` states v1 scope and non-goals.
+- `README.md` states the project scope and non-goals.
 
 ## Architecture and boundaries
 
@@ -61,7 +61,7 @@ Tooling enforces formatting, import order, most lint rules, and type checking. R
 ### Security
 
 - Treat model text and paths as untrusted input. Never `eval`, `exec`, `pickle`, or load YAML with an unsafe loader; use `yaml.safe_load` at the frontmatter boundary.
-- Reject unsafe filenames and traversal attempts rather than sanitizing them. Never shell out with model or user text. Keep v1 network-free.
+- Reject unsafe filenames and traversal attempts rather than sanitizing them. Never shell out with model or user text. Keep pbikit network-free.
 - Never log or emit secrets, environment values, full TMDL contents, raw DAX expressions, or absolute paths.
 
 ### Comments, docstrings, and compatibility

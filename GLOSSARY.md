@@ -1,6 +1,6 @@
 # pbikit
 
-Language for the pbikit v1 effort: safe, local authoring of Power BI TMDL semantic models.
+Language for pbikit: safe, local authoring of Power BI TMDL semantic models.
 
 ## Language
 

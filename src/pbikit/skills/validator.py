@@ -278,7 +278,7 @@ def _bundled_layout_issue(
     if is_dir:
         message = (
             f"Bundled skill contains unsupported directory '{relative}'; "
-            "bundled v1 skills ship only SKILL.md and references/*.md."
+            "bundled skills ship only SKILL.md and references/*.md."
         )
     elif len(parts) >= _ONE_LEVEL_PARTS and parts[0] == _REFERENCES_DIR:
         if len(parts) > _ONE_LEVEL_PARTS:
@@ -288,7 +288,7 @@ def _bundled_layout_issue(
     else:
         message = (
             f"Bundled skill contains unsupported file '{relative}'; "
-            "bundled v1 skills ship only SKILL.md and references/*.md."
+            "bundled skills ship only SKILL.md and references/*.md."
         )
     return ctx.issue(
         relative,
@@ -882,7 +882,8 @@ def _catalogue_issues(found_names: Sequence[str]) -> list[SkillIssue]:
             skill=extra,
             path=".",
             message=(
-                f"Unexpected bundled skill directory '{extra}' is not in the locked v1 catalogue."
+                f"Unexpected bundled skill directory '{extra}' is not in the locked skill "
+                "catalogue."
             ),
             hint=f"Keep only these bundled skills: {', '.join(BUNDLED_SKILL_NAMES)}.",
         )

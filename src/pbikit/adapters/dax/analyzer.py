@@ -1,4 +1,4 @@
-"""Hand-written DAX v1 analyzer: references, structural checks, and advisory lint."""
+"""Hand-written DAX analyzer: references, structural checks, and advisory lint."""
 
 from __future__ import annotations
 
@@ -171,7 +171,7 @@ class _VarReturnState:
 
 
 class LocalDaxAnalyzer:
-    """Offline DAX v1 analyzer implementing the ``DaxAnalyzer`` port."""
+    """Offline DAX analyzer implementing the ``DaxAnalyzer`` port."""
 
     def analyze(self, request: DaxRequest) -> DaxAnalysis:
         """Analyze one measure expression and return mapped tokens and diagnostics."""

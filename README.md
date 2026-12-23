@@ -42,11 +42,11 @@ internal errors. Run `pbikit --help` or `pbikit <command> --help` for flags.
 
 ## Scope and non-goals
 
-v1 covers local semantic-model authoring only: lossless TMDL read, resource-scoped
+pbikit covers local semantic-model authoring only: lossless TMDL read, resource-scoped
 CRUD for measures, tables, columns, and relationships, TMDL structural/domain
 validation, offline DAX analysis of measure expressions, and bundled Agent Skills.
 
-Out of scope for v1: live connections (Desktop/COM, XMLA, REST, Fabric), report or
+Out of scope: live connections (Desktop/COM, XMLA, REST, Fabric), report or
 PBIR authoring, deployment/git integration/pipelines/snapshots, tenant
 administration, SQL endpoints/lakehouses/notebooks, MCP/HTTP servers, REPLs, plugin
 marketplaces, LLM measure generation, DAX execution/benchmarking/formatting,

@@ -193,7 +193,7 @@ _BY_CODE: Mapping[str, CodeSpec] = MappingProxyType(
 
 
 def is_registered_code(code: str) -> bool:
-    """Return whether ``code`` is part of the canonical v1 registry."""
+    """Return whether ``code`` is part of the canonical registry."""
     return code in _BY_CODE
 
 

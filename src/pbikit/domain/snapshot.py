@@ -104,7 +104,7 @@ class Relationship:
 
 
 class ReadOnlyKind(StrEnum):
-    """The typed read-only object kinds pbikit exposes in v1."""
+    """The typed read-only object kinds pbikit exposes."""
 
     TABLE = "table"
     HIERARCHY = "hierarchy"

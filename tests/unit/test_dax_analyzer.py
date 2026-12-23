@@ -1,4 +1,4 @@
-"""DAX v1 analyzer behavior: every rule, first-error suppression, and valid corpus."""
+"""DAX analyzer behavior: every rule, first-error suppression, and valid corpus."""
 
 from __future__ import annotations
 

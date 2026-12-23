@@ -1,4 +1,4 @@
-"""Hand-written typed DAX v1 lexer with exact code-point spans."""
+"""Hand-written typed DAX lexer with exact code-point spans."""
 
 from __future__ import annotations
 

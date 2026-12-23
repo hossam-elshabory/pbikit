@@ -3,16 +3,16 @@
 Status: repository work complete. `PBIKIT_RELEASES_ENABLED` remains **unset** and
 is the only remaining gate before 1.0.0 publication.
 
-Verified on 2026-12-23 against the v1 build contract and locked specification.
+Verified on 2026-12-23 against the build contract and locked specification.
 
 ## Contracts and commands
 
-- [x] Every v1 command and contract from the locked specification is implemented:
+- [x] Every command and contract from the locked specification is implemented:
       `model inspect|validate`, `measure add|update|delete|list`,
       `table add|update|delete`, `column add|update|delete`,
       `relationship add|update|delete`, and `skills list|install|validate`.
 - [x] JSON envelope, error taxonomy, exit codes, human rendering, logging, TMDL
-      lossless read/edit/commit, validation rules, DAX v1 analyzer, and bundled
+      lossless read/edit/commit, validation rules, DAX analyzer, and bundled
       skills match the locked contract.
 - [x] Golden envelope fixtures, code-registry checks, skill/command/field sync
       checks, and documented-example execution pass.
