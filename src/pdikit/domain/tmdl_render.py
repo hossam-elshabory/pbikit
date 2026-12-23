@@ -1,0 +1,182 @@
+"""Canonical rendering helpers for newly authored TMDL content."""
+
+from __future__ import annotations
+
+import re
+
+from pdikit.domain.refs import REF_KINDS
+from pdikit.domain.values import ExpressionForm
+
+__all__ = [
+    "BARE_NAME_PATTERN",
+    "description_lines",
+    "expression_form_and_lines",
+    "normalize_expression_text",
+    "quote_name",
+    "quote_text",
+    "render_description",
+    "render_measure_lines",
+]
+
+BARE_NAME_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_TMDL_KEYWORDS = (
+    "model",
+    "database",
+    "table",
+    "column",
+    "measure",
+    "relationship",
+    "hierarchy",
+    "level",
+    "partition",
+    "culture",
+    "cultureInfo",
+    "role",
+    "perspective",
+    "perspectiveTable",
+    "perspectiveColumn",
+    "perspectiveMeasure",
+    "perspectiveHierarchy",
+    "calculationGroup",
+    "calculationItem",
+    "function",
+    "expression",
+    "annotation",
+    "extendedProperty",
+    "changedProperty",
+    "dataSource",
+    "queryGroup",
+    "variation",
+    "relatedColumnDetails",
+    "kpi",
+    "member",
+    "tablePermission",
+    "columnPermission",
+    "refreshPolicy",
+    "translations",
+    "dataAccessOptions",
+    "detailRowsDefinition",
+    "dataCoverageDefinition",
+    "ref",
+)
+_RESERVED_WORDS = frozenset(
+    {keyword.casefold() for keyword in _TMDL_KEYWORDS}
+    | {kind.casefold() for kind in REF_KINDS.values()}
+)
+
+
+def normalize_newlines(text: str) -> str:
+    """Normalize CRLF and CR line breaks to LF without touching other whitespace."""
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def normalize_expression_text(text: str) -> str:
+    """Normalize line endings and strip one trailing line break from an expression."""
+    normalized = normalize_newlines(text)
+    return normalized.removesuffix("\n")
+
+
+def quote_name(name: str) -> str:
+    """Quote one TMDL name canonically, preserving safe identifiers bare."""
+    if BARE_NAME_PATTERN.fullmatch(name) and name.casefold() not in _RESERVED_WORDS:
+        return name
+    return "'" + name.replace("'", "''") + "'"
+
+
+def quote_text(value: str) -> str:
+    """Render a TMDL text property value as a canonical double-quoted string."""
+    return '"' + value.replace('"', '""') + '"'
+
+
+def description_lines(description: str | None) -> tuple[str, ...]:
+    """Split supplied description text into lines ready for ``///`` rendering."""
+    if description is None:
+        return ()
+    return tuple(normalize_newlines(description).split("\n"))
+
+
+def render_description(description: str | None, indent: str) -> tuple[str, ...]:
+    """Render a canonical ``///`` description block at ``indent``."""
+    return tuple(
+        f"{indent}///" if line == "" else f"{indent}/// {line}"
+        for line in description_lines(description)
+    )
+
+
+def _can_inline(value: str) -> bool:
+    return "\n" not in value and value != "" and value == value.strip() and value.strip() != "```"
+
+
+def _can_indent(value: str) -> bool:
+    lines = value.split("\n")
+    if not lines or lines[0] == "" or lines[-1] == "":
+        return False
+    for line in lines:
+        if line.strip() == "```":
+            return False
+        if line != line.rstrip(" \t"):
+            return False
+        if line != "" and line.strip() == "":
+            return False
+    return True
+
+
+def expression_form_and_lines(
+    value: str,
+    *,
+    declaration_indent: str,
+    indent_unit: str,
+) -> tuple[ExpressionForm, tuple[str, ...]]:
+    """Choose the canonical expression form and return its rendered body lines."""
+    if _can_inline(value):
+        return ExpressionForm.INLINE, (value,)
+    if _can_indent(value):
+        body_indent = declaration_indent + indent_unit * 2
+        return (
+            ExpressionForm.INDENTED,
+            tuple("" if line == "" else f"{body_indent}{line}" for line in value.split("\n")),
+        )
+    body_indent = declaration_indent + indent_unit
+    return (
+        ExpressionForm.FENCED,
+        tuple("" if line == "" else f"{body_indent}{line}" for line in value.split("\n")),
+    )
+
+
+def render_measure_lines(  # noqa: PLR0913 - one parameter per rendered measure field
+    *,
+    name: str,
+    expression: str,
+    description: str | None = None,
+    format_string: str | None = None,
+    display_folder: str | None = None,
+    is_hidden: bool = False,
+    declaration_indent: str,
+    indent_unit: str,
+) -> tuple[str, ...]:
+    """Render a complete canonical measure declaration as lines without EOL."""
+    lines: list[str] = list(render_description(description, declaration_indent))
+    form, body = expression_form_and_lines(
+        expression,
+        declaration_indent=declaration_indent,
+        indent_unit=indent_unit,
+    )
+    header = f"{declaration_indent}measure {quote_name(name)} ="
+    if form.value == "inline":
+        header = f"{header} {body[0]}"
+        lines.append(header)
+    elif form.value == "indented":
+        lines.append(header)
+        lines.extend(body)
+    else:
+        lines.append(f"{header} ```")
+        lines.extend(body)
+        lines.append(f"{declaration_indent}{indent_unit}```")
+    property_indent = declaration_indent + indent_unit
+    if format_string is not None:
+        lines.append(f"{property_indent}formatString: {quote_text(format_string)}")
+    if display_folder is not None:
+        lines.append(f"{property_indent}displayFolder: {quote_text(display_folder)}")
+    if is_hidden:
+        lines.append(f"{property_indent}isHidden")
+    return tuple(lines)

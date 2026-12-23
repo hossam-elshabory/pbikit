@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from pdikit.adapters.tmdl.parser import read_tmdl
+from pdikit.adapters.tmdl.atomic import commit_plan_files
+from pdikit.adapters.tmdl.parser import parse_tmdl, read_tmdl
 from pdikit.adapters.tmdl.snapshot_builder import build_snapshot
 from pdikit.adapters.tmdl.syntax import ref_declaration_keywords
 from pdikit.domain.diagnostics import Diagnostic, order_diagnostics
@@ -15,15 +16,29 @@ from pdikit.errors import PdikitError
 from pdikit.ports.model_store import LoadedModel, ModelLocation
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
+    from pdikit.domain.change_plan import ChangePlan, CommitResult, FileChange
     from pdikit.domain.document import TmdlDocument
 
-__all__ = ["LocalModelStore"]
+__all__ = ["LocalModelStore", "rebuild_loaded_model"]
 
 
 class LocalModelStore:
-    """Load a local TMDL model from disk without modifying any file."""
+    """Load and atomically commit a local TMDL model."""
+
+    def __init__(
+        self,
+        *,
+        replace: Callable[[Path, Path], None] | None = None,
+        rename: Callable[[Path, Path], None] | None = None,
+    ) -> None:
+        self._replace = replace if replace is not None else rename
+
+    def commit(self, plan: ChangePlan) -> CommitResult:
+        """Commit all file changes in ``plan`` atomically or fail closed."""
+        return commit_plan_files(plan, replace=self._replace)
 
     def load(self, location: ModelLocation) -> LoadedModel:
         """Read every definition document except TMDLScripts and build a snapshot."""
@@ -188,4 +203,54 @@ def _document_declares(
         and node.name is not None
         and node.name.key == name_key
         for node in document.nodes
+    )
+
+
+def rebuild_loaded_model(
+    loaded: LoadedModel,
+    changes: tuple[FileChange, ...],
+) -> LoadedModel:
+    """Apply in-memory file text changes, rebuild the snapshot, and keep diagnostics ordered."""
+    changes_by_id = {change.document_id: change for change in changes}
+    parsed_documents: dict[str, TmdlDocument] = {}
+    parser_diagnostics: list[Diagnostic] = []
+    for document in loaded.documents:
+        change = changes_by_id.get(document.document_id)
+        if change is None:
+            parsed_documents[document.document_id.value] = document
+            continue
+        parsed = parse_tmdl(
+            document.document_id,
+            change.new_text,
+            has_bom=change.has_bom,
+        )
+        parsed_documents[document.document_id.value] = parsed.document
+        parser_diagnostics.extend(parsed.diagnostics)
+    for change in changes:
+        if change.document_id.value in parsed_documents:
+            continue
+        parsed = parse_tmdl(change.document_id, change.new_text, has_bom=change.has_bom)
+        parsed_documents[change.document_id.value] = parsed.document
+        parser_diagnostics.extend(parsed.diagnostics)
+    model_document = parsed_documents.get("model.tmdl")
+    if model_document is None:
+        msg = "rebuilt model is missing model.tmdl"
+        raise ValueError(msg)
+    ordered_documents = _order_documents(parsed_documents, model_document)
+    snapshot = build_snapshot(ordered_documents)
+    document_ids = tuple(document.document_id for document in ordered_documents)
+    retained_diagnostics = [
+        diagnostic
+        for diagnostic in loaded.diagnostics
+        if diagnostic.source is None or diagnostic.source.document not in changes_by_id
+    ]
+    diagnostics = order_diagnostics(
+        (*retained_diagnostics, *parser_diagnostics),
+        document_ids,
+    )
+    return LoadedModel(
+        location=loaded.location,
+        documents=ordered_documents,
+        snapshot=snapshot,
+        diagnostics=diagnostics,
     )

@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from pdikit.ports.dax_analyzer import DaxAnalyzer
     from pdikit.ports.model_store import LoadedModel, ModelStore
 
-__all__ = ["ModelValidation", "validate_model"]
+__all__ = ["ModelValidation", "validate_loaded_model", "validate_model"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,20 +82,7 @@ def validate_model(
     """Resolve, load, and validate a model without writing to disk."""
     location = locate_model(model_path, cwd)
     loaded = store.load(location)
-    suppressed_documents = _suppressed_documents(loaded.diagnostics)
-    rule_diagnostics = validate_snapshot(
-        loaded.snapshot,
-        suppressed_documents=suppressed_documents,
-    )
-    dax_diagnostics = _analyze_measures(
-        loaded,
-        analyzer,
-        suppressed_documents=suppressed_documents,
-    )
-    diagnostics = order_diagnostics(
-        (*loaded.diagnostics, *rule_diagnostics, *dax_diagnostics),
-        loaded.snapshot.document_ids,
-    )
+    diagnostics = validate_loaded_model(loaded, analyzer)
     errors = tuple(
         diagnostic for diagnostic in diagnostics if diagnostic.severity is Severity.ERROR
     )
@@ -107,4 +94,25 @@ def validate_model(
         diagnostics=diagnostics,
         errors=errors,
         warnings=warnings,
+    )
+
+
+def validate_loaded_model(
+    loaded: LoadedModel,
+    analyzer: DaxAnalyzer,
+) -> tuple[Diagnostic, ...]:
+    """Validate one already-loaded model with rules and DAX without reading disk."""
+    suppressed_documents = _suppressed_documents(loaded.diagnostics)
+    rule_diagnostics = validate_snapshot(
+        loaded.snapshot,
+        suppressed_documents=suppressed_documents,
+    )
+    dax_diagnostics = _analyze_measures(
+        loaded,
+        analyzer,
+        suppressed_documents=suppressed_documents,
+    )
+    return order_diagnostics(
+        (*loaded.diagnostics, *rule_diagnostics, *dax_diagnostics),
+        loaded.snapshot.document_ids,
     )

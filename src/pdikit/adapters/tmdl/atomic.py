@@ -1,0 +1,220 @@
+"""Atomic multi-file commit with staging, fsync, permission preservation, and rollback."""
+
+from __future__ import annotations
+
+import os
+import stat
+import tempfile
+from collections.abc import Callable
+from dataclasses import dataclass
+from hashlib import sha256
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from pdikit.domain.change_plan import CommitResult
+from pdikit.errors import Details, PdikitError
+
+if TYPE_CHECKING:
+    from pdikit.domain.change_plan import ChangePlan, FileChange
+
+__all__ = ["commit_plan", "commit_plan_files", "hash_bytes"]
+
+_UTF8_BOM = b"\xef\xbb\xbf"
+_DEFAULT_NEW_FILE_MODE = 0o644
+_REPLACE_TYPE = Callable[[Path, Path], None]
+
+
+def hash_bytes(data: bytes) -> str:
+    """Return the lowercase SHA-256 hex digest of ``data``."""
+    return sha256(data).hexdigest()
+
+
+@dataclass(slots=True)
+class _StagedFile:
+    change: FileChange
+    temp_path: Path
+    backup_path: Path | None
+    existed: bool
+    original_bytes: bytes | None
+    mode: int
+
+
+@dataclass(slots=True)
+class _AppliedFile:
+    staged: _StagedFile
+    replaced: bool = False
+    backup_created: bool = False
+    created_target: bool = False
+
+
+def _write_error(message: str, document: str) -> PdikitError:
+    return PdikitError(
+        code="io.write-failed",
+        message=message,
+        hint="Check that the model directory is writable and retry the command.",
+        details={"document": document},
+    )
+
+
+def _commit_error(message: str, document: str | None = None) -> PdikitError:
+    details: Details = {"document": document} if document is not None else None
+    return PdikitError(
+        code="io.commit-failed",
+        message=message,
+        hint="The model was left unchanged; fix the filesystem issue and retry the command.",
+        details=details,
+    )
+
+
+def _unique_sibling(path: Path, suffix: str) -> Path:
+    handle, name = tempfile.mkstemp(prefix=f".{path.name}.pdikit-", suffix=suffix, dir=path.parent)
+    os.close(handle)
+    candidate = Path(name)
+    candidate.unlink(missing_ok=True)
+    return candidate
+
+
+def _fsync_directory(directory: Path) -> None:
+    try:
+        fd = os.open(directory, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def _stage_file(change: FileChange) -> _StagedFile:
+    path = change.path
+    document = str(change.document_id)
+    parent = path.parent
+    if not parent.is_dir():
+        msg = "The target directory does not exist."
+        raise _write_error(msg, document)
+    existed = path.exists()
+    original_bytes: bytes | None = None
+    mode = _DEFAULT_NEW_FILE_MODE
+    if existed:
+        try:
+            original_bytes = path.read_bytes()
+            mode = stat.S_IMODE(path.stat().st_mode)
+        except OSError as exc:
+            msg = "Failed to read the existing model file."
+            raise _commit_error(msg, document) from exc
+    payload = (_UTF8_BOM if change.has_bom else b"") + change.new_text.encode("utf-8")
+    try:
+        handle, temp_name = tempfile.mkstemp(
+            prefix=f".{path.name}.pdikit-",
+            suffix=".tmp",
+            dir=parent,
+        )
+    except OSError as exc:
+        msg = "Could not create a temporary file."
+        raise _write_error(msg, document) from exc
+    temp_path = Path(temp_name)
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        temp_path.chmod(mode)
+    except OSError as exc:
+        temp_path.unlink(missing_ok=True)
+        msg = "Failed to write a temporary file."
+        raise _write_error(msg, document) from exc
+    return _StagedFile(
+        change=change,
+        temp_path=temp_path,
+        backup_path=None,
+        existed=existed,
+        original_bytes=original_bytes,
+        mode=mode,
+    )
+
+
+def _restore_original(staged: _StagedFile, replace: _REPLACE_TYPE) -> None:
+    path = staged.change.path
+    backup = staged.backup_path
+    try:
+        if backup is not None and backup.exists():
+            replace(backup, path)
+            return
+        if staged.existed and staged.original_bytes is not None:
+            restore_temp = _unique_sibling(path, ".restore")
+            restore_temp.write_bytes(staged.original_bytes)
+            restore_temp.chmod(staged.mode)
+            replace(restore_temp, path)
+            return
+        path.unlink(missing_ok=True)
+    except OSError:
+        return
+
+
+def _rollback(applied: list[_AppliedFile], replace: _REPLACE_TYPE) -> None:
+    for record in reversed(applied):
+        if record.replaced or record.backup_created or record.created_target:
+            _restore_original(record.staged, replace)
+
+
+def _cleanup(staged: list[_StagedFile]) -> None:
+    for item in staged:
+        item.temp_path.unlink(missing_ok=True)
+        if item.backup_path is not None:
+            item.backup_path.unlink(missing_ok=True)
+
+
+def commit_plan_files(  # noqa: C901 - staging and rollback guards stay in one transaction
+    plan: ChangePlan,
+    *,
+    replace: _REPLACE_TYPE | None = None,
+) -> CommitResult:
+    """Stage, fsync, and rename all planned file changes with rollback on failure."""
+    changes = plan.file_changes
+    if not changes:
+        return CommitResult()
+    seen: set[Path] = set()
+    for change in changes:
+        if change.path in seen:
+            msg = "Multiple changes target the same file."
+            raise _commit_error(msg, str(change.document_id))
+        seen.add(change.path)
+    replace_fn = replace if replace is not None else os.replace
+    staged: list[_StagedFile] = []
+    applied: list[_AppliedFile] = []
+    try:
+        staged.extend(_stage_file(change) for change in changes)
+    except PdikitError:
+        _cleanup(staged)
+        raise
+    try:
+        for item in staged:
+            path = item.change.path
+            record = _AppliedFile(staged=item)
+            applied.append(record)
+            if item.existed:
+                backup = _unique_sibling(path, ".bak")
+                item.backup_path = backup
+                replace_fn(path, backup)
+                record.backup_created = True
+            replace_fn(item.temp_path, path)
+            record.replaced = True
+            if not item.existed:
+                record.created_target = True
+    except OSError as exc:
+        _rollback(applied, replace_fn)
+        _cleanup(staged)
+        document = str(applied[-1].staged.change.document_id) if applied else None
+        msg = "Failed to replace a model file during commit; all changes were rolled back."
+        raise _commit_error(msg, document) from exc
+    for item in staged:
+        if item.backup_path is not None:
+            item.backup_path.unlink(missing_ok=True)
+    for directory in sorted({item.change.path.parent for item in staged}):
+        _fsync_directory(directory)
+    return CommitResult(changed_files=tuple(change.document_id for change in changes))
+
+
+commit_plan = commit_plan_files

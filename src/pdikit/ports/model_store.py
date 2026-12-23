@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
+from pdikit.domain.change_plan import ChangePlan, CommitResult
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -12,7 +14,7 @@ if TYPE_CHECKING:
     from pdikit.domain.document import TmdlDocument
     from pdikit.domain.snapshot import Snapshot
 
-__all__ = ["LoadedModel", "ModelLocation", "ModelStore"]
+__all__ = ["ChangePlan", "CommitResult", "LoadedModel", "ModelLocation", "ModelStore"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,8 +44,12 @@ class LoadedModel:
 
 
 class ModelStore(Protocol):
-    """The port through which pdikit loads a local semantic model."""
+    """The port through which pdikit loads and commits a local semantic model."""
 
     def load(self, location: ModelLocation) -> LoadedModel:
         """Load all model documents and return a best-effort snapshot."""
+        ...
+
+    def commit(self, plan: ChangePlan) -> CommitResult:
+        """Commit all file changes in ``plan`` atomically or fail closed."""
         ...
