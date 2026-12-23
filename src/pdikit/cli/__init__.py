@@ -27,6 +27,7 @@ from pdikit.cli.relationships import (
     relationship_delete_command,
     relationship_update_command,
 )
+from pdikit.cli.skills import skills_list_command, skills_validate_command
 from pdikit.cli.tables import (
     table_add_command,
     table_delete_command,
@@ -198,9 +199,7 @@ relationship_group.add_command(relationship_update_command)
 relationship_group.add_command(relationship_delete_command)
 
 skills_group = _placeholder_group("skills", "List, install, or validate bundled Agent Skills.")
-skills_group.add_command(
-    _command("list", "List bundled Agent Skills.", model_using=False),
-)
+skills_group.add_command(skills_list_command)
 skills_group.add_command(
     _command(
         "install",
@@ -209,9 +208,7 @@ skills_group.add_command(
         mutation=True,
     ),
 )
-skills_group.add_command(
-    _command("validate", "Validate bundled or external Agent Skills.", model_using=False),
-)
+skills_group.add_command(skills_validate_command)
 
 cli.add_command(model_group)
 cli.add_command(measure_group)
