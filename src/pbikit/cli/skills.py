@@ -132,7 +132,7 @@ def _resolve_install_target(target: Path | None) -> Path:
     return target if target.is_absolute() else Path.cwd() / target
 
 
-def _skills_install(  # noqa: PLR0913 - CLI options are passed through explicitly
+def _skills_install(  # noqa: PLR0913
     skill_names: tuple[str, ...],
     *,
     install_all: bool,
@@ -275,7 +275,7 @@ def skills_validate_command(paths: tuple[Path, ...], *, json_output: bool) -> No
 @click.option("--force", is_flag=True, help="Replace existing skills with different content.")
 @click.option("--dry-run", is_flag=True, help="Return the change plan without modifying files.")
 @click.option("--json", "json_output", is_flag=True, help="Emit a JSON envelope on stdout.")
-def skills_install_command(  # noqa: PLR0913 - Click command signature matches CLI options
+def skills_install_command(  # noqa: PLR0913
     skill_names: tuple[str, ...],
     *,
     install_all: bool,

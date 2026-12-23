@@ -63,7 +63,7 @@ def _table_add(
     emit_mutation_success("table add", result, json_output=json_output)
 
 
-def _table_update(  # noqa: PLR0913 - CLI options are passed through explicitly
+def _table_update(  # noqa: PLR0913
     *,
     model_path: Path | None,
     table_name: str,
@@ -170,7 +170,7 @@ def table_add_command(
     help="Path to a semantic model folder, definition folder, or model.tmdl file.",
 )
 @click.option("--json", "json_output", is_flag=True, help="Emit a JSON envelope on stdout.")
-def table_update_command(  # noqa: PLR0913 - Click command signature matches CLI options
+def table_update_command(  # noqa: PLR0913
     *,
     table_name: str,
     description: str | None,

@@ -32,7 +32,7 @@ __all__ = [
 ]
 
 
-def _column_add(  # noqa: PLR0913 - CLI options are passed through explicitly
+def _column_add(  # noqa: PLR0913
     *,
     model_path: Path | None,
     table_name: str,
@@ -81,7 +81,7 @@ def _column_add(  # noqa: PLR0913 - CLI options are passed through explicitly
     emit_mutation_success("column add", result, json_output=json_output)
 
 
-def _column_update(  # noqa: PLR0913 - CLI options are passed through explicitly
+def _column_update(  # noqa: PLR0913
     *,
     model_path: Path | None,
     table_name: str,
@@ -181,7 +181,7 @@ def _column_delete(
     help="Path to a semantic model folder, definition folder, or model.tmdl file.",
 )
 @click.option("--json", "json_output", is_flag=True, help="Emit a JSON envelope on stdout.")
-def column_add_command(  # noqa: PLR0913 - Click command signature matches CLI options
+def column_add_command(  # noqa: PLR0913
     *,
     table_name: str,
     column_name: str,
@@ -255,7 +255,7 @@ def column_add_command(  # noqa: PLR0913 - Click command signature matches CLI o
     help="Path to a semantic model folder, definition folder, or model.tmdl file.",
 )
 @click.option("--json", "json_output", is_flag=True, help="Emit a JSON envelope on stdout.")
-def column_update_command(  # noqa: PLR0913 - Click command signature matches CLI options
+def column_update_command(  # noqa: PLR0913
     *,
     table_name: str,
     column_name: str,

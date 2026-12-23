@@ -104,7 +104,7 @@ def _load_warnings(loaded: LoadedModel) -> tuple[Diagnostic, ...]:
     )
 
 
-def execute_mutation(  # noqa: PLR0913 - explicit ports and options mirror the use case
+def execute_mutation(  # noqa: PLR0913
     model_path: Path | None,
     *,
     cwd: Path,

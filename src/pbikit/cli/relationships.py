@@ -35,7 +35,7 @@ __all__ = [
 ]
 
 
-def _relationship_add(  # noqa: PLR0913 - CLI options are passed through explicitly
+def _relationship_add(  # noqa: PLR0913
     *,
     model_path: Path | None,
     from_table: str,
@@ -75,7 +75,7 @@ def _relationship_add(  # noqa: PLR0913 - CLI options are passed through explici
     emit_mutation_success("relationship add", result, json_output=json_output)
 
 
-def _relationship_update(  # noqa: PLR0913 - CLI options are passed through explicitly
+def _relationship_update(  # noqa: PLR0913
     *,
     model_path: Path | None,
     from_table: str,
@@ -116,7 +116,7 @@ def _relationship_update(  # noqa: PLR0913 - CLI options are passed through expl
     emit_mutation_success("relationship update", result, json_output=json_output)
 
 
-def _relationship_delete(  # noqa: PLR0913 - CLI options are passed through explicitly
+def _relationship_delete(  # noqa: PLR0913
     *,
     model_path: Path | None,
     from_table: str,
@@ -201,7 +201,7 @@ def _common_tail_options[**P, R](func: Callable[P, R]) -> Callable[P, R]:
 @_endpoint_options
 @_option_decorators
 @_common_tail_options
-def relationship_add_command(  # noqa: PLR0913 - Click command signature matches CLI options
+def relationship_add_command(  # noqa: PLR0913
     *,
     from_table: str,
     from_column: str,
@@ -244,7 +244,7 @@ def relationship_add_command(  # noqa: PLR0913 - Click command signature matches
     ),
 )
 @_common_tail_options
-def relationship_update_command(  # noqa: PLR0913 - Click command signature matches CLI options
+def relationship_update_command(  # noqa: PLR0913
     *,
     from_table: str,
     from_column: str,
@@ -279,7 +279,7 @@ def relationship_update_command(  # noqa: PLR0913 - Click command signature matc
 @click.command(name="delete", cls=PbikitCommand, help="Delete an existing relationship.")
 @_endpoint_options
 @_common_tail_options
-def relationship_delete_command(  # noqa: PLR0913 - Click command signature matches CLI options
+def relationship_delete_command(  # noqa: PLR0913
     *,
     from_table: str,
     from_column: str,

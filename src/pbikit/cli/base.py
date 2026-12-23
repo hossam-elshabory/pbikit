@@ -242,7 +242,7 @@ def _main(invocation: _MainInvocation) -> object:
             exit_code=exit_code_for("internal.unexpected-error"),
             standalone_mode=invocation.standalone_mode,
         )
-    except Exception as exc:  # noqa: BLE001 - top-level CLI maps unexpected failures
+    except Exception as exc:  # noqa: BLE001
         _log_internal_failure(exc)
         return _emit_failure(
             internal_error(),

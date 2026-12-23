@@ -57,7 +57,7 @@ __all__ = [
 _SUMMARY_LIMIT = 60
 
 
-def _measure_add(  # noqa: PLR0913 - CLI options are passed through explicitly
+def _measure_add(  # noqa: PLR0913
     *,
     model_path: Path | None,
     table_name: str,
@@ -214,7 +214,7 @@ def _measure_list(
     help="Path to a semantic model folder, definition folder, or model.tmdl file.",
 )
 @click.option("--json", "json_output", is_flag=True, help="Emit a JSON envelope on stdout.")
-def measure_add_command(  # noqa: PLR0913 - Click command signature matches CLI options
+def measure_add_command(  # noqa: PLR0913
     *,
     table_name: str,
     measure_name: str,
@@ -267,7 +267,7 @@ def measure_list_command(
     _measure_list(model_path, table_name=table_name, json_output=json_output)
 
 
-def _measure_update(  # noqa: PLR0913 - CLI options are passed through explicitly
+def _measure_update(  # noqa: PLR0913
     *,
     model_path: Path | None,
     table_name: str,
@@ -373,7 +373,7 @@ def _measure_delete(
     help="Path to a semantic model folder, definition folder, or model.tmdl file.",
 )
 @click.option("--json", "json_output", is_flag=True, help="Emit a JSON envelope on stdout.")
-def measure_update_command(  # noqa: PLR0913 - Click command signature matches CLI options
+def measure_update_command(  # noqa: PLR0913
     *,
     table_name: str,
     measure_name: str,

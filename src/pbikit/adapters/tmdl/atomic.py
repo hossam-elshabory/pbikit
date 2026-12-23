@@ -212,7 +212,7 @@ def _cleanup(staged: list[_StagedFile], *, keep_backups: bool = False) -> None:
             _safe_unlink(item.backup_path)
 
 
-def commit_plan_files(  # noqa: C901 - staging and rollback guards stay in one transaction
+def commit_plan_files(  # noqa: C901
     plan: ChangePlan,
     *,
     replace: _REPLACE_TYPE | None = None,

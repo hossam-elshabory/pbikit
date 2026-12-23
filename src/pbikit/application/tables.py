@@ -327,7 +327,7 @@ def _resolve_table_target(
     return table.name, site.document, site.node
 
 
-def _description_edits(  # noqa: PLR0913 - explicit edit inputs
+def _description_edits(  # noqa: PLR0913
     document: TmdlDocument,
     node: TmdlNode,
     header_index: int,
@@ -368,7 +368,7 @@ def _remove_child_lines(
     return replacements
 
 
-def _hidden_edits(  # noqa: PLR0913 - explicit edit inputs
+def _hidden_edits(  # noqa: PLR0913
     document: TmdlDocument,
     node: TmdlNode,
     header_index: int,

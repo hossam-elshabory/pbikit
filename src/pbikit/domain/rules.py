@@ -159,7 +159,7 @@ def _ref_identity(node: TmdlNode) -> tuple[str, str] | None:
     return _ref_kind_key(node.ref_kind), node.ref_name.key
 
 
-def _diagnostic(  # noqa: PLR0913 - each field maps to one stable diagnostic attribute
+def _diagnostic(  # noqa: PLR0913
     *,
     diagnostic_id: str,
     severity: Severity,

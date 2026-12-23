@@ -576,7 +576,7 @@ def _remove_child(
     replacements.append(LineReplacement(start, end, ()))
 
 
-def _edit_enum_option(  # noqa: PLR0913 - explicit edit inputs
+def _edit_enum_option(  # noqa: PLR0913
     document: TmdlDocument,
     node: TmdlNode,
     *,
@@ -612,7 +612,7 @@ def _edit_enum_option(  # noqa: PLR0913 - explicit edit inputs
     _replace_property_line(document, prop, desired, replacements)
 
 
-def _edit_is_active(  # noqa: PLR0913 - explicit edit inputs
+def _edit_is_active(  # noqa: PLR0913
     document: TmdlDocument,
     node: TmdlNode,
     *,

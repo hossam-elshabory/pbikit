@@ -161,7 +161,7 @@ def expression_form_and_lines(
     )
 
 
-def render_measure_lines(  # noqa: PLR0913 - one parameter per rendered measure field
+def render_measure_lines(  # noqa: PLR0913
     *,
     name: str,
     expression: str,
@@ -234,7 +234,7 @@ def _required_reference_name(raw: str) -> str:
     return rendered
 
 
-def render_column_lines(  # noqa: C901, PLR0913 - one parameter per rendered column field
+def render_column_lines(  # noqa: C901, PLR0913
     *,
     name: str,
     expression: str | None = None,
@@ -290,7 +290,7 @@ def render_column_lines(  # noqa: C901, PLR0913 - one parameter per rendered col
     return tuple(lines)
 
 
-def render_relationship_lines(  # noqa: PLR0913 - one parameter per rendered relationship field
+def render_relationship_lines(  # noqa: PLR0913
     *,
     identifier: str,
     from_column: QualifiedName,

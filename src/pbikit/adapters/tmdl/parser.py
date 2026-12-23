@@ -535,7 +535,7 @@ class _Parser:
     def _handle_ref(self, index: int, depth: int, rest_start: int, rest: str) -> int:
         line = self._lines[index]
         prefix = REF_PREFIX.match(rest)
-        assert prefix is not None  # noqa: S101 - guarded by caller
+        assert prefix is not None  # noqa: S101
         args = prefix.group(1)
         kind_match = REF_KIND.match(args)
         node = _BuildNode(
@@ -674,7 +674,7 @@ class _Parser:
     ) -> int:
         line = self._lines[index]
         match = COLON_PROPERTY.match(rest)
-        assert match is not None  # noqa: S101 - guarded by caller
+        assert match is not None  # noqa: S101
         key_raw = match.group(1)
         value_part = match.group(2)
         lstrip = len(value_part) - len(value_part.lstrip(" \t"))
@@ -1263,7 +1263,7 @@ class _Parser:
             frames.pop()
             if frames:
                 frames[-1][2].append(frozen)
-        assert frozen is not None  # noqa: S101 - roots always produce one node
+        assert frozen is not None  # noqa: S101
         return frozen
 
     def _make_node(self, node: _BuildNode, children: tuple[TmdlNode, ...]) -> TmdlNode:

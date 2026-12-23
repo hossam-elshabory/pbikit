@@ -56,7 +56,7 @@ def _name(value: ObjectName | QualifiedName | None) -> str | None:
 
 
 def _properties(values: tuple[tuple[str, str], ...]) -> dict[str, JsonValue]:
-    return {key: value for key, value in values}  # noqa: C416 - widens values to JsonValue
+    return {key: value for key, value in values}  # noqa: C416
 
 
 def _document(document_id: DocumentId | None) -> str | None:

@@ -32,7 +32,7 @@ def _frontmatter(name: str, *, description: str = "Valid skill description.") ->
     return f"---\nname: {name}\ndescription: {description}\nlicense: MIT\n---\n"
 
 
-def _bundled_frontmatter(  # noqa: PLR0913 - test helper mirrors frontmatter fields
+def _bundled_frontmatter(  # noqa: PLR0913
     name: str,
     *,
     version: str | None = None,
