@@ -138,7 +138,12 @@ def _resolve_expression(expression: str | None, expression_file: Path | None) ->
         )
     if expression is not None:
         return expression
-    assert expression_file is not None  # noqa: S101 - guarded above
+    if expression_file is None:
+        raise PdikitError(
+            code="cli.usage.missing-option",
+            message="Missing required option '--expression' or '--expression-file'.",
+            hint="Provide the measure expression with --expression or --expression-file.",
+        )
     if str(expression_file) == "-":
         text: object = sys.stdin.read()
         return text if isinstance(text, str) else str(text)
@@ -159,6 +164,12 @@ def _measure_add(  # noqa: PLR0913 - CLI options are passed through explicitly
     dry_run: bool,
     json_output: bool,
 ) -> None:
+    if table_name == "" or measure_name == "":
+        raise PdikitError(
+            code="cli.usage.invalid-value",
+            message="Table and measure names must not be empty.",
+            hint="Provide non-empty values for --table and --name.",
+        )
     resolved_expression = _resolve_expression(expression, expression_file)
     request = MeasureAddRequest(
         table=table_name,
@@ -256,6 +267,12 @@ def _measure_list(
     table_name: str | None,
     json_output: bool,
 ) -> None:
+    if table_name == "":
+        raise PdikitError(
+            code="cli.usage.invalid-value",
+            message="The --table filter must not be empty.",
+            hint="Omit --table to list all tables or provide a non-empty table name.",
+        )
     inspection = inspect_model(
         model_path,
         cwd=Path.cwd(),
@@ -272,8 +289,11 @@ def _measure_list(
         )
     measures = list_measures(inspection.loaded, table_name=table_name)
     warning_models = to_contract_diagnostics(inspection.warnings)
+    canonical_table = table_name
+    if table_name is not None and measures:
+        canonical_table = measures[0].table.value
     if json_output:
-        payload = build_measure_list_payload(measures, table_name=table_name)
+        payload = build_measure_list_payload(measures, table_name=canonical_table)
         envelope = envelope_success("measure list", payload, warnings=warning_models)
         click.echo(format_envelope_json(envelope))
         return

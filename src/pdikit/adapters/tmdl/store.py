@@ -234,8 +234,11 @@ def rebuild_loaded_model(
         parser_diagnostics.extend(parsed.diagnostics)
     model_document = parsed_documents.get("model.tmdl")
     if model_document is None:
-        msg = "rebuilt model is missing model.tmdl"
-        raise ValueError(msg)
+        raise PdikitError(
+            code="model.missing-definition",
+            message="The model definition is missing model.tmdl.",
+            hint="Pass --model PATH with a model that contains model.tmdl.",
+        )
     ordered_documents = _order_documents(parsed_documents, model_document)
     snapshot = build_snapshot(ordered_documents)
     document_ids = tuple(document.document_id for document in ordered_documents)

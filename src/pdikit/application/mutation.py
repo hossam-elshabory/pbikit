@@ -178,7 +178,7 @@ def execute_mutation(  # noqa: PLR0913 - explicit ports and options mirror the u
         changed_files = commit_result.changed_files
     return MutationResult(
         plan=plan,
-        applied=not dry_run,
+        applied=not dry_run and bool(plan.file_changes),
         changed_files=changed_files,
         warnings=warnings,
         new_errors=(),

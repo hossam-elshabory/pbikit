@@ -64,7 +64,11 @@ def _line_for_offset(document: TmdlDocument, offset: int) -> tuple[int, TmdlLine
     for index, line in enumerate(document.lines):
         if line.start <= offset <= line.content_end:
             return index, line
-    return max(0, len(document.lines) - 1), document.lines[-1]
+    raise PlanRefusedError(
+        code="validation.failed",
+        message="The target declaration span could not be resolved to one source line.",
+        hint="Repair the target declaration and retry the mutation.",
+    )
 
 
 def _indent_unit(document: TmdlDocument) -> str:
@@ -97,41 +101,67 @@ def _primary_site(
             message=f"Table '{table_name.value}' was not found.",
             hint="Pass --table with an existing table name.",
         )
+    ambiguity = _scope_ambiguity_errors(table_name, sites, baseline_errors)
+    if ambiguity:
+        raise PlanRefusedError(
+            code="validation.failed",
+            message=f"Validation failed with {len(ambiguity)} error(s).",
+            hint="Fix the ambiguous declaration or property and retry the mutation.",
+            diagnostics=ambiguity,
+        )
     expected = f"tables/{table_name.value}.tmdl".casefold()
     dedicated = tuple(
         site for site in sites if site.document.document_id.value.casefold() == expected
     )
     pool = dedicated or sites
     if len(pool) > 1 and pool[0].document.document_id == pool[1].document.document_id:
-        document_id = pool[0].document.document_id
-        related = tuple(
-            diagnostic
-            for diagnostic in baseline_errors
-            if diagnostic.source is not None
-            and diagnostic.source.document == document_id
-            and diagnostic.id in {"model.duplicate-declaration", "model.duplicate-child"}
-        )
         raise PlanRefusedError(
             code="validation.failed",
             message=f"Table '{table_name.value}' has more than one declaration in one document.",
             hint="Remove the duplicate declaration and retry the mutation.",
-            diagnostics=related,
         )
     return pool[0]
 
 
-def _site_related_errors(
-    site: _Site,
+_AMBIGUITY_ERROR_IDS = frozenset(
+    {
+        "model.duplicate-declaration",
+        "model.duplicate-child",
+        "tmdl.duplicate-property",
+    }
+)
+
+
+def _scope_ambiguity_errors(
+    table_name: ObjectName,
+    sites: tuple[_Site, ...],
     baseline_errors: tuple[Diagnostic, ...],
 ) -> tuple[Diagnostic, ...]:
-    node = site.node
-    return tuple(
-        diagnostic
-        for diagnostic in baseline_errors
-        if diagnostic.source is not None
-        and diagnostic.source.document == site.document.document_id
-        and node.full_span.start <= diagnostic.source.start < node.full_span.end
+    spans = tuple(
+        (site.document.document_id, site.node.full_span.start, site.node.full_span.end)
+        for site in sites
     )
+    folded_name = table_name.value.casefold()
+    related: list[Diagnostic] = []
+    for diagnostic in baseline_errors:
+        if diagnostic.id not in _AMBIGUITY_ERROR_IDS:
+            continue
+        sources = (diagnostic.source, *diagnostic.related_sources)
+        touches_scope = any(
+            source is not None
+            and any(
+                source.document == document and start <= source.start < end
+                for document, start, end in spans
+            )
+            for source in sources
+        )
+        mentions_table = (
+            diagnostic.id == "model.duplicate-declaration"
+            and f"table '{folded_name}'" in diagnostic.message.casefold()
+        )
+        if touches_scope or mentions_table:
+            related.append(diagnostic)
+    return tuple(related)
 
 
 def _measure_count(node: TmdlNode) -> int:
@@ -194,6 +224,12 @@ def add_measure_plan(
     request: MeasureAddRequest,
 ) -> ChangePlan:
     """Build a validated in-memory plan for adding one measure to its primary site."""
+    if request.table == "" or request.name == "":
+        raise PlanRefusedError(
+            code="cli.usage.invalid-value",
+            message="Table and measure names must not be empty.",
+            hint="Provide non-empty values for --table and --name.",
+        )
     requested_table = ObjectName(request.table)
     measure_name = ObjectName(request.name)
     table = loaded.snapshot.table(requested_table)
@@ -215,6 +251,7 @@ def add_measure_plan(
     description = (
         normalize_newlines(request.description) if request.description is not None else None
     )
+    site = _primary_site(loaded, table_name, baseline_errors)
     existing = table.measure(measure_name)
     if existing is not None and _same_measure(
         existing,
@@ -223,15 +260,6 @@ def add_measure_plan(
         description=description,
     ):
         return ChangePlan()
-    site = _primary_site(loaded, table_name, baseline_errors)
-    related = _site_related_errors(site, baseline_errors)
-    if related:
-        raise PlanRefusedError(
-            code="validation.failed",
-            message=f"Validation failed with {len(related)} error(s).",
-            hint="Fix the errors in the target table and retry the mutation.",
-            diagnostics=related,
-        )
     document = site.document
     _, header_line = _line_for_offset(document, site.node.span.end)
     declaration_indent = header_line.indent + _indent_unit(document)
@@ -278,6 +306,12 @@ def list_measures(
     if table_name is None:
         tables = loaded.snapshot.tables
     else:
+        if table_name == "":
+            raise PlanRefusedError(
+                code="cli.usage.invalid-value",
+                message="The --table filter must not be empty.",
+                hint="Omit --table to list all tables or provide a non-empty table name.",
+            )
         table = loaded.snapshot.table(ObjectName(table_name))
         if table is None:
             raise PdikitError(

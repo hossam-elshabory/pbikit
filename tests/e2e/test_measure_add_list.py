@@ -209,6 +209,7 @@ def test_measure_add_dry_run_and_noop_touch_no_files_or_temp_files(tmp_path: Pat
     assert again.exit_code == 0, again.output
     payload = json.loads(again.stdout)
     assert payload["data"]["plan"] == {"changes": [], "diagnostics": []}
+    assert payload["data"]["applied"] is False
     assert payload["data"]["changed_files"] == []
     assert _snapshot(model) == after_apply
     assert table_file.stat().st_mtime_ns == mtime
@@ -403,3 +404,102 @@ def test_measure_list_missing_table_fails_closed(tmp_path: Path) -> None:
     result = _invoke("list", "--model", str(model), "--table", "Nope", "--json")
     assert result.exit_code == 1
     assert json.loads(result.stdout)["error"]["code"] == "table.not-found"
+
+
+def test_measure_add_downgrades_unrelated_error_inside_target_table(tmp_path: Path) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        ("table T\n\tcolumn A\n\t\tdataType: int64\n\t\tsortByColumn: Missing\n"),
+    )
+    result = _invoke(
+        "add",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "M",
+        "--expression",
+        "SUM(T[A])",
+        "--json",
+    )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    warning = next(
+        item for item in payload["warnings"] if item["id"] == "column.missing-sort-target"
+    )
+    assert warning["severity"] == "warning"
+    assert warning["details"]["original_severity"] == "error"
+
+
+def test_measure_add_refuses_cross_document_duplicate_child_scope(tmp_path: Path) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        "table T\n\tcolumn A\n\t\tdataType: int64\n\n\tmeasure Dup = 1\n",
+        model_text="model M\n\nref table T\n",
+    )
+    (model / "definition" / "tables" / "T2.tmdl").write_text(
+        "table T\n\n\tmeasure Dup = 2\n",
+        encoding="utf-8",
+    )
+    before = _snapshot(model)
+    result = _invoke(
+        "add",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "M",
+        "--expression",
+        "SUM(T[A])",
+        "--json",
+    )
+    assert result.exit_code == 1
+    payload = json.loads(result.stdout)
+    assert payload["error"]["code"] == "validation.failed"
+    assert "model.duplicate-child" in {item["id"] for item in payload["error"]["diagnostics"]}
+    assert _snapshot(model) == before
+
+
+def test_measure_add_rejects_empty_names_as_usage_error(tmp_path: Path) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        "table T\n\tcolumn A\n\t\tdataType: int64\n",
+    )
+    result = _invoke(
+        "add",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "",
+        "--expression",
+        "SUM(T[A])",
+        "--json",
+    )
+    assert result.exit_code == 2
+    assert json.loads(result.stdout)["error"]["code"] == "cli.usage.invalid-value"
+
+
+def test_measure_add_fences_expression_with_leading_indentation(tmp_path: Path) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        "table T\n\tcolumn A\n\t\tdataType: int64\n",
+    )
+    result = _invoke(
+        "add",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "Leading",
+        "--expression",
+        "  SUM(T[A])",
+        "--json",
+    )
+    assert result.exit_code == 0, result.output
+    text = (model / "definition" / "tables" / "T.tmdl").read_text(encoding="utf-8")
+    assert "\tmeasure Leading = ```\n\t\t  SUM(T[A])\n\t\t```\n" in text

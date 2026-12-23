@@ -9,6 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
+from string import hexdigits
 from typing import TYPE_CHECKING
 
 from pdikit.domain.change_plan import CommitResult
@@ -21,6 +22,7 @@ __all__ = ["commit_plan", "commit_plan_files", "hash_bytes"]
 
 _UTF8_BOM = b"\xef\xbb\xbf"
 _DEFAULT_NEW_FILE_MODE = 0o644
+_SHA256_HEX_LENGTH = 64
 _REPLACE_TYPE = Callable[[Path, Path], None]
 
 
@@ -104,6 +106,17 @@ def _stage_file(change: FileChange) -> _StagedFile:
         except OSError as exc:
             msg = "Failed to read the existing model file."
             raise _commit_error(msg, document) from exc
+        if change.original_hash is None:
+            msg = "A new-file change targets an existing model file."
+            raise _commit_error(msg, document)
+        expected = change.original_hash.casefold()
+        if (
+            len(expected) == _SHA256_HEX_LENGTH
+            and all(character in hexdigits for character in expected)
+            and hash_bytes(original_bytes) != expected
+        ):
+            msg = "The model file changed after it was loaded."
+            raise _commit_error(msg, document)
     payload = (_UTF8_BOM if change.has_bom else b"") + change.new_text.encode("utf-8")
     try:
         handle, temp_name = tempfile.mkstemp(
@@ -135,35 +148,52 @@ def _stage_file(change: FileChange) -> _StagedFile:
     )
 
 
-def _restore_original(staged: _StagedFile, replace: _REPLACE_TYPE) -> None:
+def _restore_original(staged: _StagedFile, replace: _REPLACE_TYPE) -> bool:
     path = staged.change.path
     backup = staged.backup_path
     try:
         if backup is not None and backup.exists():
             replace(backup, path)
-            return
+            return True
+    except OSError:
+        pass
+    try:
         if staged.existed and staged.original_bytes is not None:
             restore_temp = _unique_sibling(path, ".restore")
             restore_temp.write_bytes(staged.original_bytes)
             restore_temp.chmod(staged.mode)
             replace(restore_temp, path)
-            return
+            return True
+        path.unlink(missing_ok=True)
+    except OSError:
+        return False
+    return True
+
+
+def _rollback(applied: list[_AppliedFile], replace: _REPLACE_TYPE) -> bool:
+    restored = True
+    for record in reversed(applied):
+        if (
+            record.replaced or record.backup_created or record.created_target
+        ) and not _restore_original(record.staged, replace):
+            restored = False
+    return restored
+
+
+def _safe_unlink(path: Path | None) -> None:
+    if path is None:
+        return
+    try:
         path.unlink(missing_ok=True)
     except OSError:
         return
 
 
-def _rollback(applied: list[_AppliedFile], replace: _REPLACE_TYPE) -> None:
-    for record in reversed(applied):
-        if record.replaced or record.backup_created or record.created_target:
-            _restore_original(record.staged, replace)
-
-
-def _cleanup(staged: list[_StagedFile]) -> None:
+def _cleanup(staged: list[_StagedFile], *, keep_backups: bool = False) -> None:
     for item in staged:
-        item.temp_path.unlink(missing_ok=True)
-        if item.backup_path is not None:
-            item.backup_path.unlink(missing_ok=True)
+        _safe_unlink(item.temp_path)
+        if not keep_backups:
+            _safe_unlink(item.backup_path)
 
 
 def commit_plan_files(  # noqa: C901 - staging and rollback guards stay in one transaction
@@ -204,14 +234,17 @@ def commit_plan_files(  # noqa: C901 - staging and rollback guards stay in one t
             if not item.existed:
                 record.created_target = True
     except OSError as exc:
-        _rollback(applied, replace_fn)
-        _cleanup(staged)
+        restored = _rollback(applied, replace_fn)
+        _cleanup(staged, keep_backups=not restored)
         document = str(applied[-1].staged.change.document_id) if applied else None
-        msg = "Failed to replace a model file during commit; all changes were rolled back."
+        msg = (
+            "Failed to replace a model file during commit; all changes were rolled back."
+            if restored
+            else "Failed to replace a model file during commit; rollback also failed."
+        )
         raise _commit_error(msg, document) from exc
     for item in staged:
-        if item.backup_path is not None:
-            item.backup_path.unlink(missing_ok=True)
+        _safe_unlink(item.backup_path)
     for directory in sorted({item.change.path.parent for item in staged}):
         _fsync_directory(directory)
     return CommitResult(changed_files=tuple(change.document_id for change in changes))

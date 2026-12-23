@@ -12,6 +12,7 @@ __all__ = [
     "description_lines",
     "expression_form_and_lines",
     "normalize_expression_text",
+    "normalize_newlines",
     "quote_name",
     "quote_text",
     "render_description",
@@ -107,6 +108,10 @@ def _can_inline(value: str) -> bool:
     return "\n" not in value and value != "" and value == value.strip() and value.strip() != "```"
 
 
+def _leading_whitespace(line: str) -> str:
+    return line[: len(line) - len(line.lstrip(" \t"))]
+
+
 def _can_indent(value: str) -> bool:
     lines = value.split("\n")
     if not lines or lines[0] == "" or lines[-1] == "":
@@ -118,7 +123,16 @@ def _can_indent(value: str) -> bool:
             return False
         if line != "" and line.strip() == "":
             return False
-    return True
+    nonblank = [line for line in lines if line != ""]
+    common = _leading_whitespace(nonblank[0])
+    for line in nonblank[1:]:
+        prefix = _leading_whitespace(line)
+        limit = min(len(common), len(prefix))
+        shared = 0
+        while shared < limit and common[shared] == prefix[shared]:
+            shared += 1
+        common = common[:shared]
+    return common == ""
 
 
 def expression_form_and_lines(
@@ -162,10 +176,10 @@ def render_measure_lines(  # noqa: PLR0913 - one parameter per rendered measure 
         indent_unit=indent_unit,
     )
     header = f"{declaration_indent}measure {quote_name(name)} ="
-    if form.value == "inline":
+    if form is ExpressionForm.INLINE:
         header = f"{header} {body[0]}"
         lines.append(header)
-    elif form.value == "indented":
+    elif form is ExpressionForm.INDENTED:
         lines.append(header)
         lines.extend(body)
     else:
