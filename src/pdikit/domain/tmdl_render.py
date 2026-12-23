@@ -19,6 +19,7 @@ __all__ = [
     "render_description",
     "render_measure_lines",
     "render_reference_name",
+    "render_relationship_lines",
     "render_table_lines",
 ]
 
@@ -286,4 +287,40 @@ def render_column_lines(  # noqa: C901, PLR0913 - one parameter per rendered col
         lines.append(f"{property_indent}sortByColumn: {rendered_sort}")
     if is_hidden:
         lines.append(f"{property_indent}isHidden")
+    return tuple(lines)
+
+
+def _render_qualified_name(table: str, column: str) -> str:
+    return f"{quote_name(table)}.{quote_name(column)}"
+
+
+def render_relationship_lines(  # noqa: PLR0913 - one parameter per rendered relationship field
+    *,
+    identifier: str,
+    from_column: tuple[str, str],
+    to_column: tuple[str, str],
+    from_cardinality: str | None = None,
+    to_cardinality: str | None = None,
+    cross_filtering_behavior: str | None = None,
+    is_active: bool = True,
+    description: str | None = None,
+    declaration_indent: str = "",
+    indent_unit: str = "\t",
+) -> tuple[str, ...]:
+    """Render a complete canonical relationship declaration as lines without EOL."""
+    lines: list[str] = list(render_description(description, declaration_indent))
+    lines.append(f"{declaration_indent}relationship {identifier}")
+    property_indent = declaration_indent + indent_unit
+    from_table, from_name = from_column
+    to_table, to_name = to_column
+    lines.append(f"{property_indent}fromColumn: {_render_qualified_name(from_table, from_name)}")
+    lines.append(f"{property_indent}toColumn: {_render_qualified_name(to_table, to_name)}")
+    if not is_active:
+        lines.append(f"{property_indent}isActive: false")
+    if cross_filtering_behavior is not None:
+        lines.append(f"{property_indent}crossFilteringBehavior: {cross_filtering_behavior}")
+    if from_cardinality is not None:
+        lines.append(f"{property_indent}fromCardinality: {from_cardinality}")
+    if to_cardinality is not None:
+        lines.append(f"{property_indent}toCardinality: {to_cardinality}")
     return tuple(lines)
