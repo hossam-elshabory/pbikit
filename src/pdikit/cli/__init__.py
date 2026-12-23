@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import click
 
 from pdikit import __version__
-from pdikit.cli.base import PdikitCommand, PdikitGroup, json_requested
+from pdikit.cli.base import PdikitGroup, json_requested
 from pdikit.cli.columns import (
     column_add_command,
     column_delete_command,
@@ -27,7 +26,11 @@ from pdikit.cli.relationships import (
     relationship_delete_command,
     relationship_update_command,
 )
-from pdikit.cli.skills import skills_list_command, skills_validate_command
+from pdikit.cli.skills import (
+    skills_install_command,
+    skills_list_command,
+    skills_validate_command,
+)
 from pdikit.cli.tables import (
     table_add_command,
     table_delete_command,
@@ -43,19 +46,9 @@ from pdikit.logging import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from click.core import Context
 
-    CommandCallback = Callable[..., None]
-
 __all__ = ["cli", "main"]
-
-
-def _not_implemented(**_params: object) -> None:
-    ctx = click.get_current_context()
-    click.echo(f"pdikit: '{ctx.command_path}' is not implemented yet.", err=True)
-    ctx.exit(1)
 
 
 def _exit_with_help_if_no_subcommand(ctx: Context) -> None:
@@ -69,48 +62,6 @@ def _exit_with_help_if_no_subcommand(ctx: Context) -> None:
             )
         click.echo(ctx.get_help())
         ctx.exit(2)
-
-
-def _with_common_options(
-    func: CommandCallback,
-    *,
-    model_using: bool,
-    mutation: bool,
-) -> CommandCallback:
-    decorated = click.option(
-        "--json",
-        "json_output",
-        is_flag=True,
-        help="Emit a JSON envelope on stdout.",
-    )(func)
-    if model_using:
-        decorated = click.option(
-            "--model",
-            "model_path",
-            type=click.Path(path_type=Path),
-            help="Path to a semantic model folder, definition folder, or model.tmdl file.",
-        )(decorated)
-    if mutation:
-        decorated = click.option(
-            "--dry-run",
-            is_flag=True,
-            help="Return the change plan without modifying any files.",
-        )(decorated)
-    return decorated
-
-
-def _command(
-    name: str,
-    help_text: str,
-    *,
-    model_using: bool = True,
-    mutation: bool = False,
-) -> click.Command:
-    def command(**_params: object) -> None:
-        _not_implemented(**_params)
-
-    decorated = _with_common_options(command, model_using=model_using, mutation=mutation)
-    return click.command(name=name, help=help_text, cls=PdikitCommand)(decorated)
 
 
 def _placeholder_group(name: str, help_text: str) -> click.Group:
@@ -200,14 +151,7 @@ relationship_group.add_command(relationship_delete_command)
 
 skills_group = _placeholder_group("skills", "List, install, or validate bundled Agent Skills.")
 skills_group.add_command(skills_list_command)
-skills_group.add_command(
-    _command(
-        "install",
-        "Install bundled Agent Skills into a project.",
-        model_using=False,
-        mutation=True,
-    ),
-)
+skills_group.add_command(skills_install_command)
 skills_group.add_command(skills_validate_command)
 
 cli.add_command(model_group)
