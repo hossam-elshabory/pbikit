@@ -1,4 +1,4 @@
-"""Canonical TMDL enum values shared by validation, rendering, and CLI use cases."""
+"""Canonical TMDL enum values shared by TMDL validation and column requests."""
 
 from __future__ import annotations
 

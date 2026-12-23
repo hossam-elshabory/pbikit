@@ -6,46 +6,32 @@ from dataclasses import dataclass
 from hashlib import sha256
 from typing import TYPE_CHECKING
 
+from pdikit.application.field_edits import DeclarationEdits, field_mode
+from pdikit.application.field_edits import normalize_clear_fields as _normalize_clear_fields
 from pdikit.application.measure_targets import (
+    declaration_ambiguity_errors,
     expression_empty_diagnostic,
+    find_measure_sites,
     indent_unit,
     require_measure_site,
     table_sites,
 )
 from pdikit.application.mutation import PlanRefusedError
-from pdikit.application.tmdl_edit import (
-    LineInsertion,
-    LineReplacement,
-    apply_line_edits,
-)
+from pdikit.application.tmdl_edit import apply_line_edits
 from pdikit.application.tmdl_nodes import (
-    bool_property_value,
-    child_line_range,
-    description_lines_range,
-    equals_offset,
     expression_end_line_index,
-    find_flag,
     header_line_index,
-    properties_insertion_anchor,
     remove_declaration_text,
-    unresolved_span_error,
 )
 from pdikit.domain.change_plan import ChangePlan, FileChange, PlannedChange, PlanTarget
 from pdikit.domain.dax import is_effectively_empty_dax
-from pdikit.domain.tmdl_render import (
-    expression_form_and_lines,
-    normalize_expression_text,
-    normalize_newlines,
-    quote_text,
-    render_description,
-)
-from pdikit.domain.values import ExpressionForm, ObjectName
+from pdikit.domain.tmdl_render import normalize_expression_text, normalize_newlines
+from pdikit.domain.values import ObjectName
 from pdikit.errors import PdikitError
 
 if TYPE_CHECKING:
     from pdikit.application.measure_targets import TableSite
     from pdikit.domain.diagnostics import Diagnostic
-    from pdikit.domain.document import TmdlDocument, TmdlNode
     from pdikit.domain.snapshot import Table
     from pdikit.ports.model_store import LoadedModel
 
@@ -65,14 +51,6 @@ CLEARABLE_MEASURE_FIELDS = (
     "display-folder",
     "description",
     "is-hidden",
-)
-
-_AMBIGUITY_ERROR_IDS = frozenset(
-    {
-        "model.duplicate-declaration",
-        "model.duplicate-child",
-        "tmdl.duplicate-property",
-    }
 )
 
 
@@ -100,18 +78,7 @@ class MeasureDeleteRequest:
 
 def normalize_clear_fields(clear_fields: tuple[str, ...]) -> tuple[str, ...]:
     """Validate and deduplicate repeatable ``--clear`` field names."""
-    normalized: list[str] = []
-    for raw in clear_fields:
-        if raw not in CLEARABLE_MEASURE_FIELDS:
-            allowed = ", ".join(CLEARABLE_MEASURE_FIELDS)
-            raise PdikitError(
-                code="cli.usage.invalid-value",
-                message=f"Unknown --clear field '{raw}'.",
-                hint=f"Use one of: {allowed}.",
-            )
-        if raw not in normalized:
-            normalized.append(raw)
-    return tuple(normalized)
+    return _normalize_clear_fields(clear_fields, CLEARABLE_MEASURE_FIELDS)
 
 
 def validate_measure_update_request(request: MeasureUpdateRequest) -> tuple[str, ...]:
@@ -144,150 +111,6 @@ def validate_measure_update_request(request: MeasureUpdateRequest) -> tuple[str,
     return clear_fields
 
 
-def _property_update_line(
-    document: TmdlDocument, prop: TmdlNode, value: str
-) -> tuple[int, int, str]:
-    start, end = child_line_range(document, prop)
-    line = document.lines[start]
-    token_start = line.start + len(line.indent)
-    key_raw = prop.property_key_raw or prop.property_key or ""
-    position = token_start + len(key_raw)
-    while position < line.content_end and document.text[position] in " \t":
-        position += 1
-    if position < line.content_end and document.text[position] in ":=":
-        prefix = document.text[line.start : position + 1]
-    else:
-        prefix = f"{line.indent}{key_raw}{prop.delimiter or ':'}"
-    return start, end, f"{prefix} {quote_text(value)}"
-
-
-@dataclass(slots=True)
-class _UpdateEdits:
-    document: TmdlDocument
-    node: TmdlNode
-    header_index: int
-    expression_end_index: int
-    declaration_indent: str
-    property_indent: str
-    unit: str
-    replacements: list[LineReplacement]
-    insertions: list[LineInsertion]
-    new_properties: list[str]
-
-    def add_expression(self, desired_value: str | None, *, clear: bool) -> None:
-        line = self.document.lines[self.header_index]
-        equals_pos = equals_offset(self.document, self.node, self.header_index)
-        if clear:
-            if self.node.expression is None and equals_pos is None:
-                return
-            if equals_pos is None:
-                raise unresolved_span_error()
-            prefix = self.document.text[line.start : equals_pos].rstrip(" \t")
-            self.replacements.append(
-                LineReplacement(self.header_index, self.expression_end_index, (prefix,))
-            )
-            return
-        if desired_value is None:
-            return
-        current = self.node.expression.value if self.node.expression is not None else None
-        if current == desired_value:
-            return
-        if equals_pos is None:
-            header_prefix = self.document.text[line.start : line.content_end].rstrip(" \t")
-            prefix = f"{header_prefix} ="
-        else:
-            prefix = self.document.text[line.start : equals_pos + 1]
-        form, body = expression_form_and_lines(
-            desired_value,
-            declaration_indent=line.indent,
-            indent_unit=self.unit,
-        )
-        if form is ExpressionForm.INLINE:
-            new_lines: tuple[str, ...] = (f"{prefix} {body[0]}",)
-        elif form is ExpressionForm.INDENTED:
-            new_lines = (prefix, *body)
-        else:
-            closing = f"{line.indent}{self.unit}```"
-            new_lines = (f"{prefix} ```", *body, closing)
-        self.replacements.append(
-            LineReplacement(self.header_index, self.expression_end_index, new_lines)
-        )
-
-    def add_description(self, desired: str | None, *, clear: bool) -> None:
-        existing = self.node.description.text if self.node.description is not None else None
-        if desired is not None:
-            if desired == existing:
-                return
-            rendered = render_description(desired, self.declaration_indent)
-            if self.node.description is not None:
-                start, end = description_lines_range(self.document, self.node)
-                self.replacements.append(LineReplacement(start, end, rendered))
-            else:
-                self.insertions.append(LineInsertion(self.header_index, rendered))
-            return
-        if clear and self.node.description is not None:
-            start, end = description_lines_range(self.document, self.node)
-            self.replacements.append(LineReplacement(start, end, ()))
-
-    def add_text_property(
-        self,
-        canonical_key: str,
-        desired: str | None,
-        *,
-        clear: bool,
-    ) -> None:
-        prop = self.node.find_property(canonical_key)
-        if desired is not None:
-            if prop is not None:
-                if prop.value != desired:
-                    start, end, new_line = _property_update_line(self.document, prop, desired)
-                    self.replacements.append(LineReplacement(start, end, (new_line,)))
-                return
-            quoted = quote_text(desired)
-            self.new_properties.append(f"{self.property_indent}{canonical_key}: {quoted}")
-            return
-        if clear and prop is not None:
-            start, end = child_line_range(self.document, prop)
-            self.replacements.append(LineReplacement(start, end, ()))
-
-    def add_hidden(self, *, desired: bool | None, clear: bool) -> None:
-        prop = self.node.find_property("isHidden")
-        flag = find_flag(self.node, "isHidden")
-        if desired is None:
-            if clear:
-                self._remove_hidden(prop, flag)
-            return
-        current = bool_property_value(prop) if prop is not None else flag is not None
-        if desired == current:
-            return
-        if desired:
-            if prop is not None:
-                start, end = child_line_range(self.document, prop)
-                line = self.document.lines[start]
-                key_raw = prop.property_key_raw or "isHidden"
-                self.replacements.append(LineReplacement(start, end, (f"{line.indent}{key_raw}",)))
-            else:
-                self.new_properties.append(f"{self.property_indent}isHidden")
-            return
-        self._remove_hidden(prop, flag)
-
-    def _remove_hidden(self, prop: TmdlNode | None, flag: TmdlNode | None) -> None:
-        for child in (prop, flag):
-            if child is not None:
-                start, end = child_line_range(self.document, child)
-                self.replacements.append(LineReplacement(start, end, ()))
-
-    def finish(self) -> None:
-        if not self.new_properties:
-            return
-        anchor = properties_insertion_anchor(
-            self.document,
-            self.node,
-            self.expression_end_index,
-        )
-        self.insertions.append(LineInsertion(anchor + 1, tuple(self.new_properties)))
-
-
 @dataclass(frozen=True, slots=True)
 class _ResolvedTarget:
     table: Table
@@ -317,7 +140,7 @@ def _resolve_measure_target(
             message=f"Table '{table_name}' was not found.",
             hint="Pass --table with an existing table name.",
         )
-    ambiguity = _target_ambiguity_errors(table.name, name, baseline_errors)
+    ambiguity = declaration_ambiguity_errors(find_measure_sites(sites, name), baseline_errors)
     if ambiguity:
         raise PlanRefusedError(
             code="validation.failed",
@@ -327,25 +150,6 @@ def _resolve_measure_target(
         )
     site = require_measure_site(table.name, name, sites)
     return _ResolvedTarget(table=table, measure_name=name, site=site)
-
-
-def _target_ambiguity_errors(
-    table_name: ObjectName,
-    measure_name: ObjectName,
-    baseline_errors: tuple[Diagnostic, ...],
-) -> tuple[Diagnostic, ...]:
-    measure_label = f"measure '{measure_name.key}'"
-    table_label = f"table '{table_name.key}'"
-    related: list[Diagnostic] = []
-    for diagnostic in baseline_errors:
-        if diagnostic.id not in _AMBIGUITY_ERROR_IDS:
-            continue
-        message = diagnostic.message.casefold()
-        mentions_measure = measure_label in message
-        mentions_table = diagnostic.id == "model.duplicate-declaration" and table_label in message
-        if mentions_measure or mentions_table:
-            related.append(diagnostic)
-    return tuple(related)
 
 
 def _normalize_update_expression(expression: str | None) -> str | None:
@@ -382,7 +186,7 @@ def update_measure_plan(
     header_line = document.lines[header_index]
     unit = indent_unit(document)
     expression_end_index = expression_end_line_index(document, node, header_index)
-    edits = _UpdateEdits(
+    edits = DeclarationEdits(
         document=document,
         node=node,
         header_index=header_index,
@@ -390,26 +194,33 @@ def update_measure_plan(
         declaration_indent=header_line.indent,
         property_indent=header_line.indent + unit,
         unit=unit,
-        replacements=[],
-        insertions=[],
-        new_properties=[],
+        property_order=("formatString", "displayFolder", "isHidden"),
     )
-    edits.add_expression(normalized_expression, clear="expression" in clear)
+    edits.update_expression(
+        normalized_expression,
+        field_mode(clear, "expression", normalized_expression),
+    )
     normalized_description = (
         normalize_newlines(request.description) if request.description is not None else None
     )
-    edits.add_description(normalized_description, clear="description" in clear)
-    edits.add_text_property(
+    edits.update_description(
+        normalized_description,
+        field_mode(clear, "description", normalized_description),
+    )
+    edits.update_text_property(
         "formatString",
         request.format_string,
-        clear="format-string" in clear,
+        field_mode(clear, "format-string", request.format_string),
     )
-    edits.add_text_property(
+    edits.update_text_property(
         "displayFolder",
         request.display_folder,
-        clear="display-folder" in clear,
+        field_mode(clear, "display-folder", request.display_folder),
     )
-    edits.add_hidden(desired=request.is_hidden, clear="is-hidden" in clear)
+    edits.update_hidden(
+        desired=request.is_hidden,
+        mode=field_mode(clear, "is-hidden", request.is_hidden),
+    )
     edits.finish()
     if not edits.replacements and not edits.insertions:
         return ChangePlan()

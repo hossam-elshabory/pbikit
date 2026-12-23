@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from pdikit.domain.refs import REF_KINDS
-from pdikit.domain.values import ExpressionForm, ObjectName, parse_qualified_name
+from pdikit.domain.values import ExpressionForm, split_reference_segments
 
 __all__ = [
     "BARE_NAME_PATTERN",
@@ -213,13 +213,24 @@ def render_table_lines(
 
 def render_reference_name(raw: str) -> str | None:
     """Render a plain or ``Table.Column`` reference value canonically, or ``None``."""
-    two_segments = parse_qualified_name(raw)
-    if two_segments is not None:
-        return f"{quote_name(two_segments.table.value)}.{quote_name(two_segments.name.value)}"
-    one_segment = parse_qualified_name(raw, default_table=ObjectName("_reference_"))
-    if one_segment is None:
-        return None
-    return quote_name(one_segment.name.value)
+    segments = split_reference_segments(raw)
+    match segments:
+        case None:
+            return None
+        case (name,):
+            return quote_name(name)
+        case (table, column):
+            return f"{quote_name(table)}.{quote_name(column)}"
+        case _:
+            return None
+
+
+def _required_reference_name(raw: str) -> str:
+    rendered = render_reference_name(raw)
+    if rendered is None:
+        msg = f"invalid column reference: {raw!r}"
+        raise ValueError(msg)
+    return rendered
 
 
 def render_column_lines(  # noqa: C901, PLR0913 - one parameter per rendered column field
@@ -262,8 +273,8 @@ def render_column_lines(  # noqa: C901, PLR0913 - one parameter per rendered col
     if data_type is not None:
         lines.append(f"{property_indent}dataType: {data_type}")
     if source_column is not None:
-        rendered_source = render_reference_name(source_column)
-        lines.append(f"{property_indent}sourceColumn: {rendered_source or source_column}")
+        rendered_source = _required_reference_name(source_column)
+        lines.append(f"{property_indent}sourceColumn: {rendered_source}")
     if format_string is not None:
         lines.append(f"{property_indent}formatString: {quote_text(format_string)}")
     if display_folder is not None:
@@ -271,8 +282,8 @@ def render_column_lines(  # noqa: C901, PLR0913 - one parameter per rendered col
     if summarize_by is not None:
         lines.append(f"{property_indent}summarizeBy: {summarize_by}")
     if sort_by_column is not None:
-        rendered_sort = render_reference_name(sort_by_column)
-        lines.append(f"{property_indent}sortByColumn: {rendered_sort or sort_by_column}")
+        rendered_sort = _required_reference_name(sort_by_column)
+        lines.append(f"{property_indent}sortByColumn: {rendered_sort}")
     if is_hidden:
         lines.append(f"{property_indent}isHidden")
     return tuple(lines)

@@ -6,8 +6,11 @@ from dataclasses import dataclass, replace
 from hashlib import sha256
 from typing import TYPE_CHECKING
 
+from pdikit.application.field_edits import DeclarationEdits, field_mode
+from pdikit.application.field_edits import normalize_clear_fields as _normalize_clear_fields
 from pdikit.application.measure_targets import (
     TableSite,
+    declaration_ambiguity_errors,
     expression_empty_diagnostic,
     indent_unit,
     line_for_offset,
@@ -15,43 +18,29 @@ from pdikit.application.measure_targets import (
     table_sites,
 )
 from pdikit.application.mutation import PlanRefusedError
-from pdikit.application.tmdl_edit import (
-    LineInsertion,
-    LineReplacement,
-    apply_line_edits,
-)
+from pdikit.application.tmdl_edit import apply_line_edits
 from pdikit.application.tmdl_nodes import (
-    bool_property_value,
-    child_line_range,
-    description_lines_range,
-    equals_offset,
     expression_end_line_index,
-    find_flag,
     header_line_index,
     insert_child_lines,
-    properties_insertion_anchor,
     remove_declaration_text,
-    unresolved_span_error,
 )
 from pdikit.domain.change_plan import ChangePlan, FileChange, PlannedChange, PlanTarget
 from pdikit.domain.dax import is_effectively_empty_dax
 from pdikit.domain.document import NodeKind
 from pdikit.domain.tmdl_render import (
-    expression_form_and_lines,
     normalize_expression_text,
     normalize_newlines,
-    quote_text,
     render_column_lines,
-    render_description,
     render_reference_name,
 )
 from pdikit.domain.tmdl_values import ENUM_VALUES, canonical_enum_value
-from pdikit.domain.values import ExpressionForm, ObjectName, QualifiedName, parse_qualified_name
+from pdikit.domain.values import ObjectName, QualifiedName, parse_qualified_name
 from pdikit.errors import PdikitError
 
 if TYPE_CHECKING:
     from pdikit.domain.diagnostics import Diagnostic
-    from pdikit.domain.document import TmdlDocument, TmdlNode
+    from pdikit.domain.document import TmdlNode
     from pdikit.domain.snapshot import Column, Table
     from pdikit.ports.model_store import LoadedModel
 
@@ -66,6 +55,7 @@ __all__ = [
     "normalize_column_add_request",
     "normalize_column_update_request",
     "update_column_plan",
+    "validate_column_names",
     "validate_column_update_request",
 ]
 
@@ -89,14 +79,6 @@ _PROPERTY_ORDER = (
     "summarizeBy",
     "sortByColumn",
     "isHidden",
-)
-
-_AMBIGUITY_ERROR_IDS = frozenset(
-    {
-        "model.duplicate-declaration",
-        "model.duplicate-child",
-        "tmdl.duplicate-property",
-    }
 )
 
 
@@ -143,6 +125,16 @@ class ColumnDeleteRequest:
     name: str
 
 
+def validate_column_names(table_name: str, column_name: str) -> None:
+    """Reject empty table or column names as a usage error."""
+    if table_name == "" or column_name == "":
+        raise PdikitError(
+            code="cli.usage.invalid-value",
+            message="Table and column names must not be empty.",
+            hint="Provide non-empty values for --table and --name.",
+        )
+
+
 def _canonical_enum(property_key: str, value: str | None, flag: str) -> str | None:
     if value is None:
         return None
@@ -170,12 +162,7 @@ def _validate_reference(value: str | None, flag: str) -> None:
 
 def normalize_column_add_request(request: ColumnAddRequest) -> ColumnAddRequest:
     """Validate and canonicalize a ``column add`` request at the usage boundary."""
-    if request.table == "" or request.name == "":
-        raise PdikitError(
-            code="cli.usage.invalid-value",
-            message="Table and column names must not be empty.",
-            hint="Provide non-empty values for --table and --name.",
-        )
+    validate_column_names(request.table, request.name)
     if request.expression is not None:
         if request.data_type is not None or request.source_column is not None:
             raise PdikitError(
@@ -200,30 +187,12 @@ def normalize_column_add_request(request: ColumnAddRequest) -> ColumnAddRequest:
 
 def normalize_clear_fields(clear_fields: tuple[str, ...]) -> tuple[str, ...]:
     """Validate and deduplicate repeatable column ``--clear`` field names."""
-    normalized: list[str] = []
-    for raw in clear_fields:
-        if raw not in CLEARABLE_COLUMN_FIELDS:
-            allowed = ", ".join(CLEARABLE_COLUMN_FIELDS)
-            raise PdikitError(
-                code="cli.usage.invalid-value",
-                message=f"Unknown --clear field '{raw}'.",
-                hint=f"Use one of: {allowed}.",
-            )
-        if raw not in normalized:
-            normalized.append(raw)
-    return tuple(normalized)
+    return _normalize_clear_fields(clear_fields, CLEARABLE_COLUMN_FIELDS)
 
 
-def normalize_column_update_request(
-    request: ColumnUpdateRequest,
-) -> tuple[ColumnUpdateRequest, tuple[str, ...]]:
-    """Validate and canonicalize a ``column update`` request and clear list."""
-    if request.table == "" or request.name == "":
-        raise PdikitError(
-            code="cli.usage.invalid-value",
-            message="Table and column names must not be empty.",
-            hint="Provide non-empty values for --table and --name.",
-        )
+def normalize_column_update_request(request: ColumnUpdateRequest) -> ColumnUpdateRequest:
+    """Validate and canonicalize a ``column update`` request."""
+    validate_column_names(request.table, request.name)
     clear_fields = normalize_clear_fields(request.clear)
     conflicts = _clear_conflicts(request, clear_fields)
     if conflicts:
@@ -235,12 +204,12 @@ def normalize_column_update_request(
         )
     _validate_reference(request.source_column, "source-column")
     _validate_reference(request.sort_by_column, "sort-by-column")
-    normalized = replace(
+    return replace(
         request,
         data_type=_canonical_enum("datatype", request.data_type, "data-type"),
         summarize_by=_canonical_enum("summarizeby", request.summarize_by, "summarize-by"),
+        clear=clear_fields,
     )
-    return normalized, clear_fields
 
 
 def _clear_conflicts(request: ColumnUpdateRequest, clear_fields: tuple[str, ...]) -> list[str]:
@@ -261,8 +230,7 @@ def _clear_conflicts(request: ColumnUpdateRequest, clear_fields: tuple[str, ...]
 
 def validate_column_update_request(request: ColumnUpdateRequest) -> tuple[str, ...]:
     """Validate an update request and return its deduplicated clear fields."""
-    _, clear_fields = normalize_column_update_request(request)
-    return clear_fields
+    return normalize_column_update_request(request).clear
 
 
 def _column_count(node: TmdlNode) -> int:
@@ -411,25 +379,6 @@ def _column_sites(sites: tuple[TableSite, ...], column_name: ObjectName) -> tupl
     )
 
 
-def _column_ambiguity_errors(
-    table_name: ObjectName,
-    column_name: ObjectName,
-    baseline_errors: tuple[Diagnostic, ...],
-) -> tuple[Diagnostic, ...]:
-    column_label = f"column '{column_name.key}'"
-    table_label = f"table '{table_name.key}'"
-    related: list[Diagnostic] = []
-    for diagnostic in baseline_errors:
-        if diagnostic.id not in _AMBIGUITY_ERROR_IDS:
-            continue
-        message = diagnostic.message.casefold()
-        mentions_column = column_label in message
-        mentions_table = diagnostic.id == "model.duplicate-declaration" and table_label in message
-        if mentions_column or mentions_table:
-            related.append(diagnostic)
-    return tuple(related)
-
-
 def _require_column_site(
     table_name: ObjectName,
     column_name: ObjectName,
@@ -476,7 +425,10 @@ def _resolve_column_target(
             message=f"Table '{table_name}' was not found.",
             hint="Pass --table with an existing table name.",
         )
-    ambiguity = _column_ambiguity_errors(table.name, requested_column, baseline_errors)
+    ambiguity = declaration_ambiguity_errors(
+        _column_sites(sites, requested_column),
+        baseline_errors,
+    )
     if ambiguity:
         raise PlanRefusedError(
             code="validation.failed",
@@ -496,7 +448,7 @@ def _resolve_column_target(
     return table, resolved_name, column, site
 
 
-def _resulting_form(
+def _validate_resulting_form(
     column: Column,
     node: TmdlNode,
     request: ColumnUpdateRequest,
@@ -537,229 +489,14 @@ def _resulting_form(
         )
 
 
-def _rewrite_property_line(
-    document: TmdlDocument,
-    prop: TmdlNode,
-    value_text: str,
-) -> tuple[int, int, str]:
-    start, end = child_line_range(document, prop)
-    line = document.lines[start]
-    token_start = line.start + len(line.indent)
-    key_raw = prop.property_key_raw or prop.property_key or ""
-    position = token_start + len(key_raw)
-    while position < line.content_end and document.text[position] in " \t":
-        position += 1
-    if position < line.content_end and document.text[position] in ":=":
-        prefix = document.text[line.start : position + 1]
-    else:
-        prefix = f"{line.indent}{key_raw}{prop.delimiter or ':'}"
-    return start, end, f"{prefix} {value_text}"
-
-
-class _ColumnUpdateEdits:
-    """Accumulate line edits for one column declaration in original source coordinates."""
-
-    __slots__ = (
-        "declaration_indent",
-        "document",
-        "expression_end_index",
-        "header_index",
-        "insertions",
-        "new_properties",
-        "node",
-        "property_indent",
-        "replacements",
-        "table_name",
-        "unit",
-    )
-
-    def __init__(  # noqa: PLR0913, PLR0917 - explicit edit state
-        self,
-        document: TmdlDocument,
-        node: TmdlNode,
-        table_name: ObjectName,
-        header_index: int,
-        expression_end_index: int,
-        declaration_indent: str,
-        unit: str,
-    ) -> None:
-        self.document = document
-        self.node = node
-        self.table_name = table_name
-        self.header_index = header_index
-        self.expression_end_index = expression_end_index
-        self.declaration_indent = declaration_indent
-        self.property_indent = declaration_indent + unit
-        self.unit = unit
-        self.replacements: list[LineReplacement] = []
-        self.insertions: list[LineInsertion] = []
-        self.new_properties: dict[str, str] = {}
-
-    def add_expression(self, desired_value: str | None, *, clear: bool) -> None:
-        line = self.document.lines[self.header_index]
-        equals_pos = equals_offset(self.document, self.node, self.header_index)
-        if clear:
-            if self.node.expression is None and equals_pos is None:
-                return
-            if equals_pos is None:
-                raise unresolved_span_error()
-            prefix = self.document.text[line.start : equals_pos].rstrip(" \t")
-            self.replacements.append(
-                LineReplacement(self.header_index, self.expression_end_index, (prefix,))
-            )
-            return
-        if desired_value is None:
-            return
-        current = self.node.expression.value if self.node.expression is not None else None
-        if current == desired_value:
-            return
-        if equals_pos is None:
-            header_prefix = self.document.text[line.start : line.content_end].rstrip(" \t")
-            prefix = f"{header_prefix} ="
-        else:
-            prefix = self.document.text[line.start : equals_pos + 1]
-        form, body = expression_form_and_lines(
-            desired_value,
-            declaration_indent=line.indent,
-            indent_unit=self.unit,
-        )
-        if form is ExpressionForm.INLINE:
-            new_lines: tuple[str, ...] = (f"{prefix} {body[0]}",)
-        elif form is ExpressionForm.INDENTED:
-            new_lines = (prefix, *body)
-        else:
-            closing = f"{line.indent}{self.unit}```"
-            new_lines = (f"{prefix} ```", *body, closing)
-        self.replacements.append(
-            LineReplacement(self.header_index, self.expression_end_index, new_lines)
-        )
-
-    def add_description(self, desired: str | None, *, clear: bool) -> None:
-        existing = self.node.description.text if self.node.description is not None else None
-        if desired is not None:
-            if desired == existing:
-                return
-            rendered = render_description(desired, self.declaration_indent)
-            if self.node.description is not None:
-                start, end = description_lines_range(self.document, self.node)
-                self.replacements.append(LineReplacement(start, end, rendered))
-            else:
-                self.insertions.append(LineInsertion(self.header_index, rendered))
-            return
-        if clear and self.node.description is not None:
-            start, end = description_lines_range(self.document, self.node)
-            self.replacements.append(LineReplacement(start, end, ()))
-
-    def _remove_property(self, prop: TmdlNode) -> None:
-        start, end = child_line_range(self.document, prop)
-        self.replacements.append(LineReplacement(start, end, ()))
-
-    def add_text_property(self, canonical_key: str, desired: str | None, *, clear: bool) -> None:
-        prop = self.node.find_property(canonical_key)
-        if desired is not None:
-            quoted = quote_text(desired)
-            if prop is None:
-                self.new_properties[canonical_key] = (
-                    f"{self.property_indent}{canonical_key}: {quoted}"
-                )
-            elif prop.value != desired:
-                start, end, line = _rewrite_property_line(self.document, prop, quoted)
-                self.replacements.append(LineReplacement(start, end, (line,)))
-            return
-        if clear and prop is not None:
-            self._remove_property(prop)
-
-    def add_enum_property(self, canonical_key: str, desired: str | None, *, clear: bool) -> None:
-        prop = self.node.find_property(canonical_key)
-        if desired is not None:
-            if prop is None:
-                self.new_properties[canonical_key] = (
-                    f"{self.property_indent}{canonical_key}: {desired}"
-                )
-            elif prop.value != desired:
-                start, end, line = _rewrite_property_line(self.document, prop, desired)
-                self.replacements.append(LineReplacement(start, end, (line,)))
-            return
-        if clear and prop is not None:
-            self._remove_property(prop)
-
-    def add_reference_property(
-        self,
-        canonical_key: str,
-        desired_raw: str | None,
-        *,
-        clear: bool,
-    ) -> None:
-        prop = self.node.find_property(canonical_key)
-        if desired_raw is not None:
-            rendered = render_reference_name(desired_raw)
-            if rendered is None:
-                raise unresolved_span_error()
-            desired_parsed = parse_qualified_name(desired_raw, default_table=self.table_name)
-            if prop is None:
-                self.new_properties[canonical_key] = (
-                    f"{self.property_indent}{canonical_key}: {rendered}"
-                )
-            else:
-                existing_parsed = parse_qualified_name(
-                    prop.value or "",
-                    default_table=self.table_name,
-                )
-                if existing_parsed != desired_parsed:
-                    start, end, line = _rewrite_property_line(self.document, prop, rendered)
-                    self.replacements.append(LineReplacement(start, end, (line,)))
-            return
-        if clear and prop is not None:
-            self._remove_property(prop)
-
-    def add_hidden(self, *, desired: bool | None, clear: bool) -> None:
-        prop = self.node.find_property("isHidden")
-        flag = find_flag(self.node, "isHidden")
-        if desired is None:
-            if clear:
-                self._remove_hidden(prop, flag)
-            return
-        current = bool_property_value(prop) if prop is not None else flag is not None
-        if desired == current:
-            return
-        if desired:
-            if prop is not None:
-                start, end = child_line_range(self.document, prop)
-                line = self.document.lines[start]
-                key_raw = prop.property_key_raw or "isHidden"
-                self.replacements.append(LineReplacement(start, end, (f"{line.indent}{key_raw}",)))
-            else:
-                self.new_properties["isHidden"] = f"{self.property_indent}isHidden"
-            return
-        self._remove_hidden(prop, flag)
-
-    def _remove_hidden(self, prop: TmdlNode | None, flag: TmdlNode | None) -> None:
-        for child in (prop, flag):
-            if child is not None:
-                self._remove_property(child)
-
-    def finish(self) -> None:
-        if not self.new_properties:
-            return
-        ordered = tuple(
-            self.new_properties[key] for key in _PROPERTY_ORDER if key in self.new_properties
-        )
-        anchor = properties_insertion_anchor(
-            self.document,
-            self.node,
-            self.expression_end_index,
-        )
-        self.insertions.append(LineInsertion(anchor + 1, ordered))
-
-
 def update_column_plan(
     loaded: LoadedModel,
     baseline_errors: tuple[Diagnostic, ...],
     request: ColumnUpdateRequest,
 ) -> ChangePlan:
     """Build a validated in-memory plan for partially updating one column."""
-    normalized, clear_fields = normalize_column_update_request(request)
-    clear = frozenset(clear_fields)
+    normalized = normalize_column_update_request(request)
+    clear = frozenset(normalized.clear)
     table, column_name, column, site = _resolve_column_target(
         loaded,
         baseline_errors,
@@ -769,43 +506,68 @@ def update_column_plan(
     document = site.document
     node = site.node
     normalized_expression = _normalized_expression(normalized.expression)
-    _resulting_form(column, node, normalized, clear, normalized_expression)
+    _validate_resulting_form(column, node, normalized, clear, normalized_expression)
     header_index = header_line_index(document, node)
     header_line = document.lines[header_index]
     expression_end_index = expression_end_line_index(document, node, header_index)
-    edits = _ColumnUpdateEdits(
-        document,
-        node,
-        table.name,
-        header_index,
-        expression_end_index,
-        header_line.indent,
-        indent_unit(document),
+    unit = indent_unit(document)
+    edits = DeclarationEdits(
+        document=document,
+        node=node,
+        header_index=header_index,
+        expression_end_index=expression_end_index,
+        declaration_indent=header_line.indent,
+        property_indent=header_line.indent + unit,
+        unit=unit,
+        property_order=_PROPERTY_ORDER,
     )
-    edits.add_expression(normalized_expression, clear="expression" in clear)
+    edits.update_expression(
+        normalized_expression,
+        field_mode(clear, "expression", normalized_expression),
+    )
     normalized_description = (
         normalize_newlines(normalized.description) if normalized.description is not None else None
     )
-    edits.add_description(normalized_description, clear="description" in clear)
-    edits.add_enum_property("dataType", normalized.data_type, clear="data-type" in clear)
-    edits.add_reference_property(
+    edits.update_description(
+        normalized_description,
+        field_mode(clear, "description", normalized_description),
+    )
+    edits.update_enum_property(
+        "dataType",
+        normalized.data_type,
+        field_mode(clear, "data-type", normalized.data_type),
+    )
+    edits.update_reference_property(
         "sourceColumn",
         normalized.source_column,
-        clear="source-column" in clear,
+        table.name,
+        field_mode(clear, "source-column", normalized.source_column),
     )
-    edits.add_text_property(
-        "formatString", normalized.format_string, clear="format-string" in clear
+    edits.update_text_property(
+        "formatString",
+        normalized.format_string,
+        field_mode(clear, "format-string", normalized.format_string),
     )
-    edits.add_text_property(
-        "displayFolder", normalized.display_folder, clear="display-folder" in clear
+    edits.update_text_property(
+        "displayFolder",
+        normalized.display_folder,
+        field_mode(clear, "display-folder", normalized.display_folder),
     )
-    edits.add_enum_property("summarizeBy", normalized.summarize_by, clear="summarize-by" in clear)
-    edits.add_reference_property(
+    edits.update_enum_property(
+        "summarizeBy",
+        normalized.summarize_by,
+        field_mode(clear, "summarize-by", normalized.summarize_by),
+    )
+    edits.update_reference_property(
         "sortByColumn",
         normalized.sort_by_column,
-        clear="sort-by-column" in clear,
+        table.name,
+        field_mode(clear, "sort-by-column", normalized.sort_by_column),
     )
-    edits.add_hidden(desired=normalized.is_hidden, clear="is-hidden" in clear)
+    edits.update_hidden(
+        desired=normalized.is_hidden,
+        mode=field_mode(clear, "is-hidden", normalized.is_hidden),
+    )
     edits.finish()
     if not edits.replacements and not edits.insertions:
         return ChangePlan()
@@ -863,12 +625,7 @@ def delete_column_plan(
     request: ColumnDeleteRequest,
 ) -> ChangePlan:
     """Build a validated in-memory plan for deleting one column declaration."""
-    if request.table == "" or request.name == "":
-        raise PlanRefusedError(
-            code="cli.usage.invalid-value",
-            message="Table and column names must not be empty.",
-            hint="Provide non-empty values for --table and --name.",
-        )
+    validate_column_names(request.table, request.name)
     table, column_name, _column, site = _resolve_column_target(
         loaded,
         baseline_errors,

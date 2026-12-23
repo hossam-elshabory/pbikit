@@ -16,29 +16,20 @@ from pdikit.application.columns import (
     add_column_plan,
     delete_column_plan,
     normalize_column_add_request,
-    normalize_column_update_request,
     update_column_plan,
+    validate_column_names,
+    validate_column_update_request,
 )
 from pdikit.application.mutation import execute_mutation
 from pdikit.cli.base import PdikitCommand
 from pdikit.cli.expressions import resolve_optional_expression
 from pdikit.cli.mutation_output import emit_mutation_success, raise_mutation_failure
-from pdikit.errors import PdikitError
 
 __all__ = [
     "column_add_command",
     "column_delete_command",
     "column_update_command",
 ]
-
-
-def _require_names(table_name: str, column_name: str) -> None:
-    if table_name == "" or column_name == "":
-        raise PdikitError(
-            code="cli.usage.invalid-value",
-            message="Table and column names must not be empty.",
-            hint="Provide non-empty values for --table and --name.",
-        )
 
 
 def _column_add(  # noqa: PLR0913 - CLI options are passed through explicitly
@@ -59,7 +50,7 @@ def _column_add(  # noqa: PLR0913 - CLI options are passed through explicitly
     dry_run: bool,
     json_output: bool,
 ) -> None:
-    _require_names(table_name, column_name)
+    validate_column_names(table_name, column_name)
     resolved_expression = resolve_optional_expression(expression, expression_file)
     request = normalize_column_add_request(
         ColumnAddRequest(
@@ -110,22 +101,21 @@ def _column_update(  # noqa: PLR0913 - CLI options are passed through explicitly
     json_output: bool,
 ) -> None:
     resolved_expression = resolve_optional_expression(expression, expression_file)
-    request, _clear = normalize_column_update_request(
-        ColumnUpdateRequest(
-            table=table_name,
-            name=column_name,
-            expression=resolved_expression,
-            data_type=data_type,
-            source_column=source_column,
-            format_string=format_string,
-            display_folder=display_folder,
-            summarize_by=summarize_by,
-            sort_by_column=sort_by_column,
-            description=description,
-            is_hidden=is_hidden,
-            clear=clear_fields,
-        )
+    request = ColumnUpdateRequest(
+        table=table_name,
+        name=column_name,
+        expression=resolved_expression,
+        data_type=data_type,
+        source_column=source_column,
+        format_string=format_string,
+        display_folder=display_folder,
+        summarize_by=summarize_by,
+        sort_by_column=sort_by_column,
+        description=description,
+        is_hidden=is_hidden,
+        clear=clear_fields,
     )
+    validate_column_update_request(request)
     result = execute_mutation(
         model_path,
         cwd=Path.cwd(),
@@ -148,7 +138,7 @@ def _column_delete(
     dry_run: bool,
     json_output: bool,
 ) -> None:
-    _require_names(table_name, column_name)
+    validate_column_names(table_name, column_name)
     request = ColumnDeleteRequest(table=table_name, name=column_name)
     result = execute_mutation(
         model_path,

@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "TableSite",
+    "declaration_ambiguity_errors",
     "expression_empty_diagnostic",
     "find_measure_sites",
     "indent_unit",
@@ -100,6 +101,32 @@ def scope_ambiguity_errors(
             and f"table '{folded_name}'" in diagnostic.message.casefold()
         )
         if touches_scope or mentions_table:
+            related.append(diagnostic)
+    return tuple(related)
+
+
+def declaration_ambiguity_errors(
+    sites: tuple[TableSite, ...],
+    baseline_errors: tuple[Diagnostic, ...],
+) -> tuple[Diagnostic, ...]:
+    """Return ambiguity diagnostics touching a specific declaration scope."""
+    spans = tuple(
+        (site.document.document_id, site.node.full_span.start, site.node.full_span.end)
+        for site in sites
+    )
+    related: list[Diagnostic] = []
+    for diagnostic in baseline_errors:
+        if diagnostic.id not in _AMBIGUITY_ERROR_IDS:
+            continue
+        sources = (diagnostic.source, *diagnostic.related_sources)
+        if any(
+            source is not None
+            and any(
+                source.document == document and start <= source.start < end
+                for document, start, end in spans
+            )
+            for source in sources
+        ):
             related.append(diagnostic)
     return tuple(related)
 

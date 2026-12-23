@@ -16,6 +16,7 @@ __all__ = [
     "Severity",
     "SourceRef",
     "parse_qualified_name",
+    "split_reference_segments",
 ]
 
 _EMPTY_DOCUMENT_ID = "document id must not be empty"
@@ -86,12 +87,8 @@ class QualifiedName:
         return f"{self.table.value}.{self.name.value}"
 
 
-def parse_qualified_name(
-    text: str,
-    *,
-    default_table: ObjectName | None = None,
-) -> QualifiedName | None:
-    """Parse a possibly quoted ``Table.Column`` reference."""
+def split_reference_segments(text: str) -> tuple[str, ...] | None:
+    """Split a possibly quoted reference into non-empty decoded segments."""
     segments: list[str] = []
     current: list[str] = []
     index = 0
@@ -116,8 +113,20 @@ def parse_qualified_name(
     if in_quote:
         return None
     segments.append("".join(current))
-    cleaned = [segment.strip() for segment in segments]
+    cleaned = tuple(segment.strip() for segment in segments)
     if any(segment == "" for segment in cleaned):
+        return None
+    return cleaned
+
+
+def parse_qualified_name(
+    text: str,
+    *,
+    default_table: ObjectName | None = None,
+) -> QualifiedName | None:
+    """Parse a possibly quoted ``Table.Column`` reference."""
+    cleaned = split_reference_segments(text)
+    if cleaned is None:
         return None
     if len(cleaned) == _QUALIFIED_SEGMENTS:
         return QualifiedName(table=ObjectName(cleaned[0]), name=ObjectName(cleaned[1]))
