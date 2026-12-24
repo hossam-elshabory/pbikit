@@ -18,17 +18,6 @@ and relationships. No Power BI Desktop required.
 It is built for agents: every command can be planned before it runs and answers with one
 stable JSON shape, so a coding agent can drive it without guesswork.
 
-## Safe for agents
-
-- **No Power BI Desktop.** Works straight on the model's files, anywhere a
-  terminal is available.
-- **Lossless edits.** Only the bytes for the change are written. Comments, blank lines,
-  indentation, line endings, and properties pbikit does not recognise stay exactly as they were.
-- **Plan first.** `--dry-run` returns the change plan and touches nothing. Writes commit
-  all affected files together, or roll back.
-- **One answer shape.** `--json` prints a single JSON envelope for every outcome —
-  successes, warnings, validation failures, and internal errors alike.
-
 ## Install
 
 You need git and [uv](https://docs.astral.sh/uv/getting-started/installation/). uv installs
