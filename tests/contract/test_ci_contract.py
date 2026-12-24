@@ -248,7 +248,6 @@ def test_required_docs_and_adrs_are_complete_against_the_spec() -> None:
         "uv tool install pbikit",
         "pbikit model inspect",
         "pbikit skills install --all",
-        "Scope and non-goals",
         "Agent skills",
         "schema_version: 1",
     ):

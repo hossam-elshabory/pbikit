@@ -6,7 +6,7 @@ Related documents:
 - `GLOSSARY.md` defines domain vocabulary; use these terms in code, tests, and diagnostics.
 - `docs/adr/0001-lossless-tmdl-document-edits.md` and `docs/adr/0002-two-narrow-ports-and-tmdl-local-store.md` are architectural decisions.
 - `CONTRIBUTING.md` owns the development workflow and test policy; its rules are part of these standards.
-- `README.md` states the project scope and non-goals.
+- `README.md` states the project scope.
 
 ## Architecture and boundaries
 
