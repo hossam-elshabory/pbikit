@@ -51,20 +51,14 @@ in all four `SKILL.md` files before staging `uv.lock` and the skill files. PSR's
 `version_variables` cannot stamp that YAML frontmatter reliably, so the script owns
 those stamps and its contract tests cover it.
 
-Release publication is gated by the repository variable
-`PBIKIT_RELEASES_ENABLED`:
-
-1. Keep `PBIKIT_RELEASES_ENABLED` **unset** until the quality gates and the
-   four-cell CI matrix with built-wheel smoke checks are green.
-2. With the variable unset, every push to `main` is a release no-op: the `release`,
-   `smoke`, and `publish` jobs are skipped.
-3. After the 1.0.0 gate passes and the PR CI matrix and built-wheel smoke are green,
-   a maintainer sets `PBIKIT_RELEASES_ENABLED=true` in repository settings.
-4. The next push to `main` runs PSR to create the version commit, `vX.Y.Z` tag,
-   changelog entry, and GitHub Release; `smoke` installs the built wheel in clean
-   environments on Ubuntu and Windows; `publish` uploads to PyPI through OIDC
-   Trusted Publishing in the `pypi` environment (no tokens) and to the GitHub
-   Release.
+Every push to `main` runs the release workflow automatically: the `release` job runs
+PSR to create the version commit, `vX.Y.Z` tag, changelog entry, and GitHub Release;
+`smoke` installs the built wheel in clean environments on Ubuntu and Windows;
+`publish` uploads to PyPI through OIDC Trusted Publishing in the `pypi` environment
+(no tokens) and to the GitHub Release. No repository variable is required — the
+release runs on every push to `main`, so keep commits and PR titles on the
+Conventional Commits format and never merge a non-conventional change to `main`
+just to silence a release.
 
 To re-check release readiness later, rerun `uv run pytest -q` plus the quality
 gates.

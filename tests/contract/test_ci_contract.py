@@ -83,12 +83,12 @@ def test_ci_package_smoke_runs_built_wheel_commands_on_both_os() -> None:
     assert "model inspect" in script
 
 
-def test_release_workflow_is_gated_and_smokes_built_wheel_on_both_os() -> None:
+def test_release_workflow_smokes_built_wheel_on_both_os() -> None:
     workflow = _load_workflow("release.yml")
     release = _job(workflow, "release")
     smoke = _job(workflow, "smoke")
 
-    assert release["if"] == "vars.PBIKIT_RELEASES_ENABLED == 'true'"
+    assert "if" not in release
     assert smoke["needs"] == "release"
     assert smoke["if"] == "needs.release.outputs.released == 'true'"
     assert set(smoke["strategy"]["matrix"]["os"]) == {"ubuntu-latest", "windows-latest"}
@@ -105,22 +105,13 @@ def _load_pyproject() -> dict[str, Any]:
     return loaded
 
 
-def _release_enabled(repository_variable: str | None) -> bool:
-    gate = _job(_load_workflow("release.yml"), "release")["if"]
-    assert gate == "vars.PBIKIT_RELEASES_ENABLED == 'true'"
-    return repository_variable == "true"
-
-
-def test_release_workflow_is_noop_when_release_variable_is_unset() -> None:
+def test_release_workflow_runs_psr_and_publish_wiring() -> None:
     workflow = _load_workflow("release.yml")
     release = _job(workflow, "release")
     smoke = _job(workflow, "smoke")
     publish = _job(workflow, "publish")
 
-    assert not _release_enabled(None)
-    assert not _release_enabled("")
-    assert _release_enabled("true")
-    assert release["if"] == "vars.PBIKIT_RELEASES_ENABLED == 'true'"
+    assert "if" not in release
     assert smoke["needs"] == "release"
     assert smoke["if"] == "needs.release.outputs.released == 'true'"
     assert publish["needs"] == ["release", "smoke"]
@@ -268,7 +259,6 @@ def test_required_docs_and_adrs_are_complete_against_the_spec() -> None:
         "uv sync --locked --group dev",
         "Conventional Commits",
         "squash-only",
-        "PBIKIT_RELEASES_ENABLED",
         "Trusted Publishing",
         "prek",
     ):
