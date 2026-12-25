@@ -67,8 +67,8 @@ release runs on every push to `main`, so keep commits and PR titles on the
 Conventional Commits format and never merge a non-conventional change to `main`
 just to silence a release.
 
-To re-check release readiness later, rerun `uv run pytest -q` plus the quality
-gates.
+To re-check release readiness later, rerun the coverage-gated test command and the
+quality gates from the development setup commands above.
 
 ## Bootstrapping
 

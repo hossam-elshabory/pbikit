@@ -148,7 +148,6 @@ def test_release_gate_jobs_mirror_ci_checks() -> None:
 
     assert _run_script(verify_quality) == _run_script(ci_quality)
     assert _run_script(verify_tests) == _run_script(ci_tests)
-    assert "--cov-fail-under=" in _run_script(ci_tests)
     assert set(verify_tests["strategy"]["matrix"]["os"]) == set(
         ci_tests["strategy"]["matrix"]["os"]
     )

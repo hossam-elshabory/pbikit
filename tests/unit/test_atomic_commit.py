@@ -271,12 +271,8 @@ def test_rollback_failure_is_reported_and_keeps_the_original_backup(tmp_path: Pa
     second.write_bytes(b"two\n")
     plan = _plan((_change(first, "ONE\n"), _change(second, "TWO\n")))
 
-    calls = 0
-
     def failing_replace(source: Path, target: Path) -> None:
-        nonlocal calls
-        calls += 1
-        if calls in {4, 5, 6}:
+        if target == second and source != second:
             msg = "injected rename failure"
             raise OSError(msg)
         source.replace(target)
