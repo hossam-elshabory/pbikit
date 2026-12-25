@@ -51,6 +51,8 @@ pbikit requires Python 3.12 or newer.
 - Syntax or encoding errors in one scope suppress semantic and DAX checks for that
   scope, so new diagnostics may appear as you fix the first error. Re-run rather than
   guessing at hidden findings.
+- Follow the single-writer rule: do not validate while another writer is changing the
+  same semantic model, because there is no cross-process lock.
 
 Read [`references/remediation.md`](references/remediation.md) when validation returns
 hard diagnostics or advisory warnings and you need per-rule cause and remediation

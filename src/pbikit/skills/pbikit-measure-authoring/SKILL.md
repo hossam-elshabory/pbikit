@@ -54,6 +54,8 @@ pbikit requires Python 3.12 or newer.
   the target and names the dependent measures and tables; update or remove them first.
   Use `--force` only after reviewing that refusal and accepting that surviving DAX
   references will need repair.
+- Follow the single-writer rule: run one writer at a time against a semantic model and
+  wait for each mutation to finish before starting the next.
 - Keep unrelated measures, comments, formatting, encoding, and unknown properties
   intact. Use the CLI update path rather than rewriting whole TMDL files.
 - Rely on `pbikit measure --help` for the current option surface; do not infer flags

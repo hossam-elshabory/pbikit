@@ -749,3 +749,83 @@ def test_release_candidate_docs_agree_with_project_version() -> None:
 
     assert f"## {version} " in release_notes
     assert f"**Package:** `pbikit {version}`" in evaluation
+
+
+def test_package_metadata_declares_tested_operating_systems() -> None:
+    classifiers = _load_pyproject()["project"]["classifiers"]
+
+    assert "Operating System :: Microsoft :: Windows" in classifiers
+    assert "Operating System :: POSIX :: Linux" in classifiers
+    assert "Operating System :: OS Independent" not in classifiers
+    assert not any("macos" in classifier.lower() for classifier in classifiers)
+
+
+def test_readme_links_and_logo_use_absolute_github_urls() -> None:
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    targets = re.findall(r"!?\[[^\]]*\]\(([^)]+)\)", readme)
+
+    assert targets
+    assert all(target.startswith("https://") for target in targets), targets
+    assert (
+        'src="https://raw.githubusercontent.com/mudassir09/pbikit/main/assets/logo.png"' in readme
+    )
+    for document in ("CONTRIBUTING.md", "SECURITY.md", "GLOSSARY.md", "LICENSE"):
+        assert any(target.endswith(f"/main/{document}") for target in targets), document
+    for document in ("release-notes.md", "migration.md"):
+        assert any(target.endswith(f"/main/docs/{document}") for target in targets), document
+
+
+def test_sdist_configuration_includes_image_assets() -> None:
+    build_backend = _load_pyproject()["tool"]["uv"]["build-backend"]
+    include = build_backend["source-include"]
+
+    assert any(pattern == "assets" or pattern.startswith("assets/") for pattern in include), include
+
+
+def test_ci_and_release_validate_distribution_metadata_and_wheel_contents() -> None:
+    for name, job_name in (("ci.yml", "quality"), ("release.yml", "verify-quality")):
+        job = _job(_load_workflow(name), job_name)
+        script = _run_script(job)
+        steps = job["steps"]
+
+        assert "twine check" in script, name
+        build_index = script.index("uv build")
+        twine_index = script.index("twine check")
+        assert build_index < twine_index, name
+        assert "py.typed" in script, name
+        assert "pbikit/skills/" in script, name
+        assert "LICENSE" in script, name
+        assert any(
+            str(step.get("name", "")).lower() == "validate wheel contents" for step in steps
+        ), name
+    assert any(
+        entry == "twine" or entry.startswith(("twine==", "twine>=", "twine<"))
+        for entry in _load_pyproject()["dependency-groups"]["dev"]
+    )
+
+
+def test_public_repository_templates_are_present() -> None:
+    templates = (
+        ".github/ISSUE_TEMPLATE/bug_report.yml",
+        ".github/ISSUE_TEMPLATE/feature_request.yml",
+        ".github/ISSUE_TEMPLATE/config.yml",
+        ".github/pull_request_template.md",
+        ".github/CODEOWNERS",
+        "CODE_OF_CONDUCT.md",
+    )
+    for relative in templates:
+        path = REPO_ROOT / relative
+        assert path.is_file(), relative
+        assert path.read_text(encoding="utf-8").strip(), relative
+
+
+def test_single_writer_rule_is_documented_in_readme_and_bundled_skills() -> None:
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    assert "single-writer" in readme.lower()
+
+    for name in SKILL_NAMES:
+        skill_dir = REPO_ROOT / "src" / "pbikit" / "skills" / name
+        combined = "\n".join(
+            path.read_text(encoding="utf-8") for path in sorted(skill_dir.rglob("*.md"))
+        )
+        assert "single-writer" in combined.lower(), name

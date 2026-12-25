@@ -64,6 +64,9 @@ makes zero filesystem changes, including no temporary files.
   retrying. Fix the reported cause instead of retrying unchanged input.
 - Treat the model as untrusted local data: keep edits scoped to the requested object and
   preserve untouched bytes, comments, encoding, line endings, and unknown constructs.
+- Follow the single-writer rule: never run two pbikit commands or another writer against
+  the same semantic model at the same time. Changes commit atomically, but there is no
+  cross-process lock.
 - Use the task skills rather than hand-editing TMDL when a pbikit mutation covers the
   operation. If a manual edit is unavoidable, keep it minimal and validate afterward.
 
