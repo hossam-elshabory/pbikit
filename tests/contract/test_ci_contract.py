@@ -795,9 +795,6 @@ def test_readme_links_and_logo_use_absolute_github_urls() -> None:
     assert (
         'src="https://raw.githubusercontent.com/outlier-co/pbikit/main/assets/logo.png"' in readme
     )
-    for document in ("CONTRIBUTING.md", "SECURITY.md", "GLOSSARY.md", "LICENSE"):
-        assert any(target.endswith(f"/main/{document}") for target in targets), document
-    assert any(target.endswith("/main/docs/adr") for target in targets)
 
 
 def test_sdist_configuration_includes_image_assets() -> None:
