@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import secrets
 import stat
 import tempfile
 from collections.abc import Callable
@@ -21,7 +22,8 @@ if TYPE_CHECKING:
 __all__ = ["commit_plan", "commit_plan_files", "hash_bytes"]
 
 _UTF8_BOM = b"\xef\xbb\xbf"
-_NEW_FILE_MODE_BASE = 0o666
+_NEW_FILE_MODE = 0o666
+_MAX_TEMP_ATTEMPTS = 100
 _SHA256_HEX_LENGTH = 64
 _REPLACE_TYPE = Callable[[Path, Path], None]
 
@@ -69,10 +71,16 @@ def _commit_error(message: str, document: str | None = None) -> PbikitError:
     )
 
 
-def _new_file_mode() -> int:
-    current_umask = os.umask(0)
-    os.umask(current_umask)
-    return _NEW_FILE_MODE_BASE & ~current_umask
+def _create_temp_file(path: Path, mode: int) -> tuple[int, Path]:
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    for _ in range(_MAX_TEMP_ATTEMPTS):
+        candidate = path.parent / f".{path.name}.pbikit-{secrets.token_hex(8)}.tmp"
+        try:
+            return os.open(candidate, flags, mode), candidate
+        except FileExistsError:
+            continue
+    msg = "Could not create a unique temporary file."
+    raise OSError(msg)
 
 
 def _unique_sibling(path: Path, suffix: str) -> Path:
@@ -96,6 +104,33 @@ def _fsync_directory(directory: Path) -> None:
         os.close(fd)
 
 
+def _write_staged_file(
+    path: Path,
+    payload: bytes,
+    *,
+    mode: int,
+    preserve_mode: bool,
+    document: str,
+) -> Path:
+    try:
+        handle, temp_path = _create_temp_file(path, mode)
+    except OSError as exc:
+        msg = "Could not create a temporary file."
+        raise _write_error(msg, document) from exc
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if preserve_mode:
+            temp_path.chmod(mode)
+    except OSError as exc:
+        temp_path.unlink(missing_ok=True)
+        msg = "Failed to write a temporary file."
+        raise _write_error(msg, document) from exc
+    return temp_path
+
+
 def _stage_file(change: FileChange) -> _StagedFile:
     path = change.path
     document = str(change.document_id)
@@ -105,7 +140,7 @@ def _stage_file(change: FileChange) -> _StagedFile:
         raise _write_error(msg, document)
     existed = path.exists()
     original_bytes: bytes | None = None
-    mode = _new_file_mode()
+    mode = _NEW_FILE_MODE
     if existed:
         try:
             original_bytes = path.read_bytes()
@@ -137,26 +172,13 @@ def _stage_file(change: FileChange) -> _StagedFile:
             mode=mode,
         )
     payload = (_UTF8_BOM if change.has_bom else b"") + change.new_text.encode("utf-8")
-    try:
-        handle, temp_name = tempfile.mkstemp(
-            prefix=f".{path.name}.pbikit-",
-            suffix=".tmp",
-            dir=parent,
-        )
-    except OSError as exc:
-        msg = "Could not create a temporary file."
-        raise _write_error(msg, document) from exc
-    temp_path = Path(temp_name)
-    try:
-        with os.fdopen(handle, "wb") as stream:
-            stream.write(payload)
-            stream.flush()
-            os.fsync(stream.fileno())
-        temp_path.chmod(mode)
-    except OSError as exc:
-        temp_path.unlink(missing_ok=True)
-        msg = "Failed to write a temporary file."
-        raise _write_error(msg, document) from exc
+    temp_path = _write_staged_file(
+        path,
+        payload,
+        mode=mode,
+        preserve_mode=existed,
+        document=document,
+    )
     return _StagedFile(
         change=change,
         temp_path=temp_path,
