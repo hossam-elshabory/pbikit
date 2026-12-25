@@ -249,7 +249,6 @@ def test_required_docs_and_adrs_are_complete_against_the_spec() -> None:
         "pbikit model inspect",
         "pbikit skills install --all",
         "Agent skills",
-        "schema_version: 1",
     ):
         assert fragment in readme, fragment
 

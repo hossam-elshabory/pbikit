@@ -71,14 +71,35 @@ The dry run prints a change plan (shortened here):
 
 ```json
 {
+  "schema_version": 1,
   "command": "measure add",
   "ok": true,
   "data": {
-    "plan": { "changes": [{ "operation": "add measure 'Average Sales Amount' to table 'Sales'",
-                          "files": [{ "path": "tables/Sales.tmdl" }] }] },
+    "plan": {
+      "changes": [
+        {
+          "operation": "add measure 'Average Sales Amount' to table 'Sales'",
+          "target": {
+            "kind": "measure",
+            "name": "Average Sales Amount",
+            "table": "Sales"
+          },
+          "files": [
+            {
+              "path": "tables/Sales.tmdl",
+              "summary": "Insert measure 'Average Sales Amount'"
+            }
+          ],
+          "before": "1 measure in tables/Sales.tmdl",
+          "after": "2 measures in tables/Sales.tmdl"
+        }
+      ],
+      "diagnostics": []
+    },
     "applied": false,
     "changed_files": []
   },
+  "warnings": [],
   "error": null
 }
 ```

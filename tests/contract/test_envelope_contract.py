@@ -240,5 +240,36 @@ def test_envelope_invariants_are_enforced() -> None:
         )
 
 
+def test_readme_envelope_example_validates_against_the_contract_model() -> None:
+    readme = (Path(__file__).resolve().parents[2] / "README.md").read_text(encoding="utf-8")
+    json_blocks = []
+    lines = readme.splitlines()
+    inside = False
+    current: list[str] = []
+    for line in lines:
+        if line.strip() == "```json":
+            inside = True
+            current = []
+        elif inside and line.strip() == "```":
+            inside = False
+            json_blocks.append("\n".join(current))
+        elif inside:
+            current.append(line)
+
+    envelopes = []
+    for block in json_blocks:
+        parsed = json.loads(block)
+        if isinstance(parsed, dict) and "schema_version" in parsed:
+            envelopes.append(parsed)
+
+    assert envelopes, "README must show a JSON envelope example"
+    for parsed in envelopes:
+        envelope = Envelope.model_validate(parsed)
+        dumped = envelope.model_dump(mode="json")
+        assert dumped["schema_version"] == 1
+        assert list(dumped) == list(Envelope.model_fields)
+        assert set(parsed) == set(Envelope.model_fields)
+
+
 def test_empty_plan_serializes_with_no_changes() -> None:
     assert Plan().model_dump(mode="json") == {"changes": [], "diagnostics": []}
