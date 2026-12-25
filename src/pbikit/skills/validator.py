@@ -231,10 +231,12 @@ def _read_failure_issue(
         )
     elif result.failure == "size":
         message = (
-            f"{relative_path} is {result.byte_size} bytes; the maximum supported size is "
-            f"{MAX_FILE_BYTES} bytes."
+            f"{relative_path} has {result.byte_size} bytes; the budget is {MAX_FILE_BYTES} bytes."
         )
-        hint = "Shorten the file to fit within the skill file budget before validating again."
+        hint = (
+            "Shorten the file to fit within the 500-line and "
+            f"{MAX_FILE_CHARS}-character budget before validating again."
+        )
     else:
         message = "File could not be read."
         hint = (

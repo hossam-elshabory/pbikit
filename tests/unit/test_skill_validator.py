@@ -402,31 +402,24 @@ def test_reference_character_budget_is_enforced(
 def test_oversized_external_reference_fails_before_being_read(
     tmp_path: Path,
     write_skill: Callable[..., Path],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     root = write_skill(
         tmp_path / "big-reference",
         body="See [big](references/big.md) when needed.\n",
-        files={"references/big.md": "x" * (MAX_FILE_BYTES + 1)},
     )
-    oversized = root / "references" / "big.md"
-    original_read_text = Path.read_text
-    read_paths: list[Path] = []
-
-    def _recording_read_text(self: Path, *, encoding: str | None = None) -> str:
-        read_paths.append(self)
-        return original_read_text(self, encoding=encoding)
-
-    monkeypatch.setattr(Path, "read_text", _recording_read_text)
+    (root / "references").mkdir()
+    # Invalid UTF-8 bytes: reading the file first would report an encoding failure
+    # instead of the size diagnostic.
+    (root / "references" / "big.md").write_bytes(b"\xff" * (MAX_FILE_BYTES + 1))
 
     issues = validate_skill_directory(root)
 
     issue = _find_issue(issues, path="references/big.md")
-    assert f"{MAX_FILE_BYTES + 1} bytes" in issue.message
-    assert f"maximum supported size is {MAX_FILE_BYTES} bytes" in issue.message
+    assert f"has {MAX_FILE_BYTES + 1} bytes" in issue.message
+    assert f"budget is {MAX_FILE_BYTES} bytes" in issue.message
     assert issue.hint is not None
-    assert oversized not in read_paths
     assert str(tmp_path) not in issue.message
+    assert len([item for item in issues if item.path == "references/big.md"]) == 1
 
 
 def test_oversized_external_skill_file_reports_size_diagnostic(
@@ -442,8 +435,25 @@ def test_oversized_external_skill_file_reports_size_diagnostic(
     issues = validate_skill_directory(root)
 
     issue = _find_issue(issues, path="SKILL.md")
-    assert "bytes; the maximum supported size is" in issue.message
+    assert "bytes; the budget is" in issue.message
     assert issue.hint is not None
+
+
+def test_character_budget_still_applies_at_the_byte_boundary(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
+        tmp_path / "boundary-reference",
+        body="See [big](references/big.md) when needed.\n",
+        files={"references/big.md": "\u00e9" * 20_001},
+    )
+
+    issues = validate_skill_directory(root)
+
+    issue = _find_issue(issues, path="references/big.md")
+    assert "budget is 20000 characters" in issue.message
+    assert "bytes; the budget is" not in issue.message
 
 
 def test_external_non_markdown_reference_budget_is_enforced(
