@@ -21,6 +21,7 @@ __all__ = [
     "BUNDLED_LICENSE",
     "BUNDLED_SKILL_NAMES",
     "EXTERNAL_SKILL_SCOPE",
+    "MAX_FILE_BYTES",
     "MAX_FILE_CHARS",
     "MAX_FILE_LINES",
     "SkillIssue",
@@ -47,6 +48,9 @@ BUNDLED_SKILL_NAMES: tuple[str, ...] = (
 )
 MAX_FILE_LINES = 500
 MAX_FILE_CHARS = 20_000
+# The character budget cannot exceed this many bytes in UTF-8; oversized files fail
+# on stat before their contents are read.
+MAX_FILE_BYTES = MAX_FILE_CHARS * 4
 BUNDLED_DESCRIPTION_LIMIT = 500
 _SKILL_VERSION_KEY = "pbikit.skill-version"
 _MIN_CLI_VERSION_KEY = "pbikit.min-cli-version"
@@ -154,7 +158,8 @@ class _ValidationContext:
 @dataclass(frozen=True, slots=True)
 class _ReadResult:
     text: str | None
-    failure: Literal["io", "encoding"] | None = None
+    failure: Literal["io", "encoding", "size"] | None = None
+    byte_size: int | None = None
 
 
 @contextmanager
@@ -199,6 +204,12 @@ def _sort_issues(issues: Sequence[SkillIssue]) -> tuple[SkillIssue, ...]:
 
 def _read_text(path: Path) -> _ReadResult:
     try:
+        byte_size = path.stat().st_size
+    except OSError:
+        return _ReadResult(None, "io")
+    if byte_size > MAX_FILE_BYTES:
+        return _ReadResult(None, "size", byte_size)
+    try:
         return _ReadResult(path.read_text(encoding="utf-8"))
     except UnicodeDecodeError:
         return _ReadResult(None, "encoding")
@@ -218,6 +229,12 @@ def _read_failure_issue(
         hint = (
             "Save reference files as UTF-8 text." if reference else "Save SKILL.md as UTF-8 text."
         )
+    elif result.failure == "size":
+        message = (
+            f"{relative_path} is {result.byte_size} bytes; the maximum supported size is "
+            f"{MAX_FILE_BYTES} bytes."
+        )
+        hint = "Shorten the file to fit within the skill file budget before validating again."
     else:
         message = "File could not be read."
         hint = (

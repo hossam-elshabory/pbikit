@@ -11,6 +11,7 @@ import pbikit
 import pbikit.skills.validator as validator_module
 from pbikit.skills import (
     BUNDLED_SKILL_NAMES,
+    MAX_FILE_BYTES,
     SkillIssue,
     SkillScope,
     SkillValidationError,
@@ -395,6 +396,53 @@ def test_reference_character_budget_is_enforced(
 
     issue = _find_issue(issues, path="references/long.md")
     assert "budget is 20000 characters" in issue.message
+    assert issue.hint is not None
+
+
+def test_oversized_external_reference_fails_before_being_read(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = write_skill(
+        tmp_path / "big-reference",
+        body="See [big](references/big.md) when needed.\n",
+        files={"references/big.md": "x" * (MAX_FILE_BYTES + 1)},
+    )
+    oversized = root / "references" / "big.md"
+    original_read_text = Path.read_text
+    read_paths: list[Path] = []
+
+    def _recording_read_text(self: Path, *, encoding: str | None = None) -> str:
+        read_paths.append(self)
+        return original_read_text(self, encoding=encoding)
+
+    monkeypatch.setattr(Path, "read_text", _recording_read_text)
+
+    issues = validate_skill_directory(root)
+
+    issue = _find_issue(issues, path="references/big.md")
+    assert f"{MAX_FILE_BYTES + 1} bytes" in issue.message
+    assert f"maximum supported size is {MAX_FILE_BYTES} bytes" in issue.message
+    assert issue.hint is not None
+    assert oversized not in read_paths
+    assert str(tmp_path) not in issue.message
+
+
+def test_oversized_external_skill_file_reports_size_diagnostic(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
+        tmp_path / "big-skill",
+        frontmatter=_frontmatter("big-skill"),
+        body="x" * MAX_FILE_BYTES + "\n",
+    )
+
+    issues = validate_skill_directory(root)
+
+    issue = _find_issue(issues, path="SKILL.md")
+    assert "bytes; the maximum supported size is" in issue.message
     assert issue.hint is not None
 
 
