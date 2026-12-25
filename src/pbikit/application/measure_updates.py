@@ -55,7 +55,6 @@ __all__ = [
 ]
 
 CLEARABLE_MEASURE_FIELDS = (
-    "expression",
     "format-string",
     "display-folder",
     "description",
@@ -108,8 +107,6 @@ def validate_measure_update_request(request: MeasureUpdateRequest) -> tuple[str,
         )
     clear_fields = normalize_clear_fields(request.clear)
     conflicts: list[str] = []
-    if "expression" in clear_fields and request.expression is not None:
-        conflicts.append("expression")
     if "format-string" in clear_fields and request.format_string is not None:
         conflicts.append("format-string")
     if "display-folder" in clear_fields and request.display_folder is not None:

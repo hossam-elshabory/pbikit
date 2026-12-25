@@ -39,6 +39,7 @@ from pbikit.cli.render import (
     format_human_diagnostic,
     render_rich,
 )
+from pbikit.domain.values import ObjectName
 from pbikit.errors import PbikitError
 
 if TYPE_CHECKING:
@@ -176,8 +177,10 @@ def _measure_list(
     measures = list_measures(inspection.loaded, table_name=table_name)
     warning_models = to_contract_diagnostics(inspection.warnings)
     canonical_table = table_name
-    if table_name is not None and measures:
-        canonical_table = measures[0].table.value
+    if table_name is not None:
+        table = inspection.loaded.snapshot.table(ObjectName(table_name))
+        if table is not None:
+            canonical_table = table.name.value
     if json_output:
         payload = build_measure_list_payload(measures, table_name=canonical_table)
         envelope = envelope_success("measure list", payload, warnings=warning_models)
@@ -365,10 +368,7 @@ def _measure_delete(  # noqa: PLR0913
     "--clear",
     "clear_fields",
     multiple=True,
-    help=(
-        "Clear one field (repeatable): expression, format-string, "
-        "display-folder, description, is-hidden."
-    ),
+    help=("Clear one field (repeatable): format-string, display-folder, description, is-hidden."),
 )
 @click.option("--dry-run", is_flag=True, help="Return the change plan without modifying files.")
 @click.option(
