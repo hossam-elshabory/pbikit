@@ -21,8 +21,9 @@ def _write_model(root: Path, table_text: str, *, model_text: str | None = None) 
     (definition / "model.tmdl").write_text(
         model_text if model_text is not None else "model M\n\nref table T\n",
         encoding="utf-8",
+        newline="\n",
     )
-    (tables / "T.tmdl").write_text(table_text, encoding="utf-8")
+    (tables / "T.tmdl").write_text(table_text, encoding="utf-8", newline="\n")
     return root
 
 
@@ -39,7 +40,7 @@ def _snapshot(root: Path) -> dict[str, bytes]:
 
 
 def _add_table(model: Path, filename: str, text: str) -> None:
-    (model / "definition" / "tables" / filename).write_text(text, encoding="utf-8")
+    (model / "definition" / "tables" / filename).write_text(text, encoding="utf-8", newline="\n")
 
 
 def test_measure_update_replaces_expression_and_preserves_untouched_bytes(
@@ -278,6 +279,7 @@ def test_measure_update_missing_targets_and_unresolved_scope_fail_closed(tmp_pat
     (model / "definition" / "tables" / "T2.tmdl").write_text(
         "table T\n\n\tmeasure M = 2\n",
         encoding="utf-8",
+        newline="\n",
     )
     before = _snapshot(model)
     ambiguous = _invoke(
@@ -305,7 +307,7 @@ def test_measure_update_expression_file_and_dry_run(tmp_path: Path) -> None:
         ("table T\n\tcolumn A\n\t\tdataType: int64\n\n\tmeasure M = SUM(T[A])\n"),
     )
     expression_file = tmp_path / "expr.dax"
-    expression_file.write_text("VAR x = SUM(T[A])\nRETURN x * 2\n", encoding="utf-8")
+    expression_file.write_text("VAR x = SUM(T[A])\nRETURN x * 2\n", encoding="utf-8", newline="\n")
     table_file = model / "definition" / "tables" / "T.tmdl"
     before = _snapshot(model)
     dry = _invoke(
@@ -842,7 +844,7 @@ def test_measure_update_rejects_conflicting_expression_flags(tmp_path: Path) -> 
         ("table T\n\tcolumn A\n\t\tdataType: int64\n\n\tmeasure M = 1\n"),
     )
     expression_file = tmp_path / "expr.dax"
-    expression_file.write_text("2\n", encoding="utf-8")
+    expression_file.write_text("2\n", encoding="utf-8", newline="\n")
     result = _invoke(
         "update",
         "--model",
@@ -871,6 +873,7 @@ def test_measure_update_edits_measure_declared_in_secondary_table_document(
     (model / "definition" / "tables" / "T2.tmdl").write_text(
         "table T\n\n\tmeasure M = 1\n",
         encoding="utf-8",
+        newline="\n",
     )
     result = _invoke(
         "update",

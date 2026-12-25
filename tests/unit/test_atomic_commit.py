@@ -68,7 +68,7 @@ def test_partial_rename_failure_rolls_back_every_file_byte_identically(tmp_path:
 
 def test_commit_preserves_permissions_and_writes_bom_and_new_files(tmp_path: Path) -> None:
     existing = tmp_path / "A.tmdl"
-    existing.write_text("old\n", encoding="utf-8")
+    existing.write_text("old\n", encoding="utf-8", newline="\n")
     existing.chmod(0o640)
     new = tmp_path / "B.tmdl"
     change_existing = FileChange(

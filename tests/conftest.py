@@ -53,11 +53,11 @@ def _write_skill(
                 "---\n"
             )
         skill_md = frontmatter + body
-    (root / "SKILL.md").write_text(skill_md, encoding="utf-8")
+    (root / "SKILL.md").write_text(skill_md, encoding="utf-8", newline="\n")
     for relative, content in (files or {}).items():
         target = root / relative
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding="utf-8")
+        target.write_text(content, encoding="utf-8", newline="\n")
     return root
 
 

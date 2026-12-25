@@ -195,6 +195,7 @@ def test_syntax_errors_suppress_semantic_checks_in_the_affected_scope(tmp_path: 
     (definition / "model.tmdl").write_text(
         "model Scope\n\nref table T\nref table Bad\n",
         encoding="utf-8",
+        newline="\n",
     )
     shutil.copytree(VALIDATION_DIR / "duplicate_property" / "tables", tables, dirs_exist_ok=True)
     (tables / "Bad.tmdl").write_bytes((SNIPPETS_DIR / "malformed_unclosed_quote.tmdl").read_bytes())
@@ -249,7 +250,9 @@ def test_every_hard_syntax_and_encoding_fixture_exits_one(
     model = tmp_path / "Syntax.SemanticModel"
     tables = model / "definition" / "tables"
     tables.mkdir(parents=True)
-    (model / "definition" / "model.tmdl").write_text("model Syntax\n", encoding="utf-8")
+    (model / "definition" / "model.tmdl").write_text(
+        "model Syntax\n", encoding="utf-8", newline="\n"
+    )
     (tables / "Bad.tmdl").write_bytes((SNIPPETS_DIR / snippet).read_bytes())
     result = _invoke("--model", str(model), "--json")
     assert result.exit_code == 1, result.output

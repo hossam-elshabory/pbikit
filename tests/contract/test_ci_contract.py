@@ -606,6 +606,7 @@ def _copy_skill_tree(tmp_path: Path, *, version: str) -> Path:
     (root / "pyproject.toml").write_text(
         f'[project]\nname = "pbikit"\nversion = "{version}"\n',
         encoding="utf-8",
+        newline="\n",
     )
     return root
 
@@ -694,6 +695,7 @@ def test_stamp_script_refuses_a_skill_with_missing_version_stamps(tmp_path: Path
             f'  pbikit.skill-version: "{_current_version()}"\n', ""
         ),
         encoding="utf-8",
+        newline="\n",
     )
 
     result = _run_stamp_script(root)

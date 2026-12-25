@@ -22,11 +22,11 @@ def _invoke(*args: str) -> Result:
 def _write_model(root: Path, model_text: str, tables: dict[str, str]) -> Path:
     definition = root / "definition"
     (definition / "tables").mkdir(parents=True)
-    (definition / "model.tmdl").write_text(model_text, encoding="utf-8")
+    (definition / "model.tmdl").write_text(model_text, encoding="utf-8", newline="\n")
     for relative, text in tables.items():
         target = definition / relative
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8")
+        target.write_text(text, encoding="utf-8", newline="\n")
     return root
 
 

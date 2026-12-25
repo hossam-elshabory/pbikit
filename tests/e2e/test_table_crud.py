@@ -24,13 +24,15 @@ def _write_model(
     definition = root / "definition"
     tables_dir = definition / "tables"
     tables_dir.mkdir(parents=True, exist_ok=True)
-    (definition / "model.tmdl").write_text(model_text, encoding="utf-8")
+    (definition / "model.tmdl").write_text(model_text, encoding="utf-8", newline="\n")
     for filename, content in (
         tables or {"A.tmdl": "table A\n\tcolumn A\n\t\tdataType: int64\n"}
     ).items():
-        (tables_dir / filename).write_text(content, encoding="utf-8")
+        (tables_dir / filename).write_text(content, encoding="utf-8", newline="\n")
     if relationships_text is not None:
-        (definition / "relationships.tmdl").write_text(relationships_text, encoding="utf-8")
+        (definition / "relationships.tmdl").write_text(
+            relationships_text, encoding="utf-8", newline="\n"
+        )
     return root
 
 

@@ -19,8 +19,10 @@ def _load_model(tmp_path: Path, table_text: str) -> LoadedModel:
     definition = tmp_path / "M.SemanticModel" / "definition"
     tables = definition / "tables"
     tables.mkdir(parents=True, exist_ok=True)
-    (definition / "model.tmdl").write_text("model M\n\nref table T\n", encoding="utf-8")
-    (tables / "T.tmdl").write_text(table_text, encoding="utf-8")
+    (definition / "model.tmdl").write_text(
+        "model M\n\nref table T\n", encoding="utf-8", newline="\n"
+    )
+    (tables / "T.tmdl").write_text(table_text, encoding="utf-8", newline="\n")
     return LocalModelStore().load(
         ModelLocation(model_file=definition / "model.tmdl", definition_dir=definition)
     )

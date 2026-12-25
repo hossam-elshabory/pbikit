@@ -110,7 +110,7 @@ def test_skills_install_conflicting_content_fails_without_force(
     target = tmp_path / ".agents" / "skills"
     existing = target / "pbikit"
     existing.mkdir(parents=True)
-    (existing / "SKILL.md").write_text("locally edited\n", encoding="utf-8")
+    (existing / "SKILL.md").write_text("locally edited\n", encoding="utf-8", newline="\n")
     before = _tree(target)
 
     result = CliRunner().invoke(cli, ("skills", "install", "pbikit", "--json"))
@@ -129,13 +129,13 @@ def test_skills_install_force_replaces_conflicting_content(
     target = tmp_path / ".agents" / "skills"
     existing = target / "pbikit"
     existing.mkdir(parents=True)
-    (existing / "SKILL.md").write_text("locally edited\n", encoding="utf-8")
+    (existing / "SKILL.md").write_text("locally edited\n", encoding="utf-8", newline="\n")
     stale = existing / "references" / "stale.md"
     stale.parent.mkdir(parents=True)
-    stale.write_text("stale\n", encoding="utf-8")
+    stale.write_text("stale\n", encoding="utf-8", newline="\n")
     unrelated = target / "other-skill"
     unrelated.mkdir()
-    (unrelated / "SKILL.md").write_text("keep\n", encoding="utf-8")
+    (unrelated / "SKILL.md").write_text("keep\n", encoding="utf-8", newline="\n")
 
     result = CliRunner().invoke(cli, ("skills", "install", "pbikit", "--force", "--json"))
 
@@ -251,7 +251,7 @@ def test_skills_install_conflict_leaves_other_selected_skills_unwritten(
     target = tmp_path / ".agents" / "skills"
     existing = target / "pbikit"
     existing.mkdir(parents=True)
-    (existing / "SKILL.md").write_text("locally edited\n", encoding="utf-8")
+    (existing / "SKILL.md").write_text("locally edited\n", encoding="utf-8", newline="\n")
     before = _tree(target)
 
     result = CliRunner().invoke(
@@ -272,7 +272,7 @@ def test_skills_install_force_replaces_non_directory_skill_path(
     monkeypatch.chdir(tmp_path)
     target = tmp_path / ".agents" / "skills"
     target.mkdir(parents=True)
-    (target / "pbikit").write_text("not a directory\n", encoding="utf-8")
+    (target / "pbikit").write_text("not a directory\n", encoding="utf-8", newline="\n")
 
     result = CliRunner().invoke(cli, ("skills", "install", "pbikit", "--force", "--json"))
 
@@ -303,7 +303,7 @@ def test_skills_install_conflict_human_prints_error_on_stderr(
     monkeypatch.chdir(tmp_path)
     existing = tmp_path / ".agents" / "skills" / "pbikit"
     existing.mkdir(parents=True)
-    (existing / "SKILL.md").write_text("locally edited\n", encoding="utf-8")
+    (existing / "SKILL.md").write_text("locally edited\n", encoding="utf-8", newline="\n")
 
     result = CliRunner().invoke(cli, ("skills", "install", "pbikit"))
 
@@ -318,7 +318,7 @@ def test_skills_install_fails_cleanly_when_target_path_is_a_file(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     blocking_file = tmp_path / "skills"
-    blocking_file.write_text("not a directory\n", encoding="utf-8")
+    blocking_file.write_text("not a directory\n", encoding="utf-8", newline="\n")
     target = blocking_file / "nested"
 
     result = CliRunner().invoke(
@@ -341,7 +341,7 @@ def test_skills_install_force_fails_when_existing_content_blocks_a_needed_direct
     target = tmp_path / ".agents" / "skills"
     existing = target / "pbikit"
     existing.mkdir(parents=True)
-    (existing / "references").write_text("not a directory\n", encoding="utf-8")
+    (existing / "references").write_text("not a directory\n", encoding="utf-8", newline="\n")
     before = _tree(target)
 
     result = CliRunner().invoke(cli, ("skills", "install", "pbikit", "--force", "--json"))
@@ -360,7 +360,7 @@ def test_skills_install_reports_unreadable_existing_skill(
     target = tmp_path / ".agents" / "skills"
     existing_file = target / "pbikit" / "SKILL.md"
     existing_file.parent.mkdir(parents=True)
-    existing_file.write_text("locally edited\n", encoding="utf-8")
+    existing_file.write_text("locally edited\n", encoding="utf-8", newline="\n")
     original_read_bytes = Path.read_bytes
 
     def deny_read(self: Path) -> bytes:

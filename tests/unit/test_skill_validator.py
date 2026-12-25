@@ -130,7 +130,7 @@ def test_name_must_be_lowercase_ascii_hyphenated(
 def test_skill_entry_file_casing_must_be_exact(tmp_path: Path) -> None:
     root = tmp_path / "demo-skill"
     root.mkdir()
-    (root / "skill.md").write_text(_frontmatter("demo-skill"), encoding="utf-8")
+    (root / "skill.md").write_text(_frontmatter("demo-skill"), encoding="utf-8", newline="\n")
 
     issues = validate_skill_directory(root)
 
@@ -732,7 +732,7 @@ def test_validate_external_skills_rejects_missing_path(tmp_path: Path) -> None:
 
 def test_validate_external_skills_rejects_non_directory_path(tmp_path: Path) -> None:
     file_path = tmp_path / "file.txt"
-    file_path.write_text("x", encoding="utf-8")
+    file_path.write_text("x", encoding="utf-8", newline="\n")
 
     report = validate_external_skills([file_path])
 
@@ -842,7 +842,9 @@ def test_list_bundled_skills_fails_closed_when_skill_file_is_unparsable(
     use_bundled_root: Callable[..., None],
 ) -> None:
     _write_bundled_catalogue(tmp_path, write_skill)
-    (tmp_path / "pbikit" / "SKILL.md").write_text("---\nname: [bad\n---\n", encoding="utf-8")
+    (tmp_path / "pbikit" / "SKILL.md").write_text(
+        "---\nname: [bad\n---\n", encoding="utf-8", newline="\n"
+    )
     use_bundled_root(validator_module, tmp_path)
 
     with pytest.raises(SkillValidationError) as exc_info:
@@ -871,7 +873,7 @@ def test_external_references_path_must_be_a_directory(
     write_skill: Callable[..., Path],
 ) -> None:
     root = write_skill(tmp_path / "demo-skill", body="# Demo\n")
-    (root / "references").write_text("not a directory\n", encoding="utf-8")
+    (root / "references").write_text("not a directory\n", encoding="utf-8", newline="\n")
 
     issues = validate_skill_directory(root)
 
@@ -886,7 +888,7 @@ def test_reference_to_a_directory_without_trailing_slash_is_rejected(
 ) -> None:
     root = write_skill(tmp_path / "demo-skill", body="Read [extras](extras).\n")
     (root / "extras").mkdir()
-    (root / "extras" / "notes.md").write_text("# Notes\n", encoding="utf-8")
+    (root / "extras" / "notes.md").write_text("# Notes\n", encoding="utf-8", newline="\n")
 
     issues = validate_skill_directory(root)
 
@@ -969,7 +971,7 @@ def test_external_reference_symlink_escaping_root_is_rejected(
     references = root / "references"
     references.mkdir()
     outside = tmp_path / "outside.md"
-    outside.write_text("# Outside\n", encoding="utf-8")
+    outside.write_text("# Outside\n", encoding="utf-8", newline="\n")
     try:
         (references / "escape.md").symlink_to(outside)
     except OSError:
@@ -987,7 +989,7 @@ def test_validate_bundled_skills_reports_unreadable_bundled_root(
     use_bundled_root: Callable[..., None],
 ) -> None:
     root = tmp_path / "not-a-directory"
-    root.write_text("not a directory\n", encoding="utf-8")
+    root.write_text("not a directory\n", encoding="utf-8", newline="\n")
     use_bundled_root(validator_module, root)
 
     report = validate_bundled_skills()
@@ -1006,7 +1008,7 @@ def test_list_bundled_skills_fails_closed_when_bundled_root_unreadable(
     use_bundled_root: Callable[..., None],
 ) -> None:
     root = tmp_path / "not-a-directory"
-    root.write_text("not a directory\n", encoding="utf-8")
+    root.write_text("not a directory\n", encoding="utf-8", newline="\n")
     use_bundled_root(validator_module, root)
 
     with pytest.raises(SkillValidationError) as exc_info:

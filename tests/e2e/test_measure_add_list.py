@@ -20,8 +20,9 @@ def _write_model(root: Path, table_text: str, *, model_text: str | None = None) 
     (definition / "model.tmdl").write_text(
         model_text if model_text is not None else "model M\n\nref table T\n",
         encoding="utf-8",
+        newline="\n",
     )
-    (tables / "T.tmdl").write_text(table_text, encoding="utf-8")
+    (tables / "T.tmdl").write_text(table_text, encoding="utf-8", newline="\n")
     return root
 
 
@@ -221,7 +222,7 @@ def test_measure_add_expression_file_stdin_and_conflict_failures(tmp_path: Path)
         "table T\n\tcolumn A\n\t\tdataType: int64\n",
     )
     expression_file = tmp_path / "expr.dax"
-    expression_file.write_text("SUM(T[A])\n", encoding="utf-8")
+    expression_file.write_text("SUM(T[A])\n", encoding="utf-8", newline="\n")
     from_file = _invoke(
         "add",
         "--model",
@@ -280,6 +281,7 @@ def test_measure_add_refuses_hard_syntax_errors_before_planning(tmp_path: Path) 
     (model / "definition" / "tables" / "Bad.tmdl").write_text(
         "table 'Bad\n",
         encoding="utf-8",
+        newline="\n",
     )
     before = _snapshot(model)
     result = _invoke(
@@ -373,6 +375,7 @@ def test_measure_list_filters_by_table_and_human_summarizes_expression(tmp_path:
     (definition / "tables" / "U.tmdl").write_text(
         "table U\n\tcolumn B\n\t\tdataType: int64\n\n\tmeasure Other = 1\n",
         encoding="utf-8",
+        newline="\n",
     )
     json_result = _invoke("list", "--model", str(model), "--table", "T", "--json")
     assert json_result.exit_code == 0, json_result.output
@@ -460,6 +463,7 @@ def test_measure_add_refuses_cross_document_duplicate_child_scope(tmp_path: Path
     (model / "definition" / "tables" / "T2.tmdl").write_text(
         "table T\n\n\tmeasure Dup = 2\n",
         encoding="utf-8",
+        newline="\n",
     )
     before = _snapshot(model)
     result = _invoke(

@@ -24,13 +24,15 @@ def _write_model(
     definition = root / "definition"
     tables_dir = definition / "tables"
     tables_dir.mkdir(parents=True, exist_ok=True)
-    (definition / "model.tmdl").write_text(model_text, encoding="utf-8")
+    (definition / "model.tmdl").write_text(model_text, encoding="utf-8", newline="\n")
     for filename, content in (
         tables or {"T.tmdl": "table T\n\tcolumn A\n\t\tdataType: int64\n"}
     ).items():
-        (tables_dir / filename).write_text(content, encoding="utf-8")
+        (tables_dir / filename).write_text(content, encoding="utf-8", newline="\n")
     if relationships_text is not None:
-        (definition / "relationships.tmdl").write_text(relationships_text, encoding="utf-8")
+        (definition / "relationships.tmdl").write_text(
+            relationships_text, encoding="utf-8", newline="\n"
+        )
     return root
 
 
@@ -212,7 +214,7 @@ def test_column_add_reads_expression_file_from_disk(tmp_path: Path) -> None:
     model = _write_model(tmp_path / "M.SemanticModel")
     table_file = model / "definition" / "tables" / "T.tmdl"
     expression_file = tmp_path / "expr.dax"
-    expression_file.write_text("T[A] + 3\n", encoding="utf-8")
+    expression_file.write_text("T[A] + 3\n", encoding="utf-8", newline="\n")
     result = _invoke(
         "add",
         "--model",
@@ -273,7 +275,7 @@ def test_column_add_rejects_expression_and_expression_file(tmp_path: Path) -> No
     model = _write_model(tmp_path / "M.SemanticModel")
     before = _snapshot(model)
     expression_file = tmp_path / "expr.dax"
-    expression_file.write_text("T[A] + 1\n", encoding="utf-8")
+    expression_file.write_text("T[A] + 1\n", encoding="utf-8", newline="\n")
     expression_conflict = _invoke(
         "add",
         "--model",
