@@ -116,10 +116,16 @@ jobs:
             pbikit=".venv-clean/bin/pbikit"
           fi
           uv pip install --python "$python_path" dist/*.whl
-          "$pbikit" --version
+          reported_version=$("$pbikit" --version | tr -d '\r')
+          installed_version=$("$python_path" -c 'import importlib.metadata; print(importlib.metadata.version("pbikit"))')
+          if [ "$reported_version" != "pbikit $installed_version" ]; then
+            echo "version mismatch: CLI reported '$reported_version', metadata has '$installed_version'" >&2
+            exit 1
+          fi
           "$pbikit" skills validate
           model_path=$(find tests/fixtures/models -name model.tmdl -print -quit)
-          "$pbikit" model inspect --model "$model_path" --json
+          "$pbikit" model inspect --model "$model_path" --json > inspect.json
+          "$python_path" -c 'import json, pathlib; payload = json.loads(pathlib.Path("inspect.json").read_text(encoding="utf-8")); assert payload["ok"] is True'
 
   audit:
     if: github.event_name == 'schedule'

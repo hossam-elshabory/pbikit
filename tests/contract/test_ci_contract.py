@@ -100,8 +100,11 @@ def test_ci_package_smoke_runs_built_wheel_commands_on_both_os() -> None:
     assert set(matrix["os"]) == {"ubuntu-latest", "windows-latest"}
     assert "dist/*.whl" in script
     assert "--version" in script
+    assert "importlib.metadata" in script
+    assert "version mismatch" in script
     assert "skills validate" in script
     assert "model inspect" in script
+    assert 'payload["ok"] is True' in script
 
 
 def test_release_workflow_smokes_built_wheel_on_both_os() -> None:
@@ -116,8 +119,11 @@ def test_release_workflow_smokes_built_wheel_on_both_os() -> None:
     script = _run_script(smoke)
     assert "dist/*.whl" in script
     assert "--version" in script
+    assert "importlib.metadata" in script
+    assert "version mismatch" in script
     assert "skills validate" in script
     assert "model inspect" in script
+    assert 'payload["ok"] is True' in script
 
 
 def test_release_workflow_gates_semantic_release_on_quality_and_tests() -> None:
@@ -677,3 +683,12 @@ def test_security_policy_supports_the_released_major_version() -> None:
 
 def test_installed_package_version_matches_project_metadata() -> None:
     assert pbikit.__version__ == _current_version()
+
+
+def test_release_candidate_docs_agree_with_project_version() -> None:
+    version = _current_version()
+    release_notes = (DOCS / "release-notes.md").read_text(encoding="utf-8")
+    evaluation = (DOCS / "agent-evaluation.md").read_text(encoding="utf-8")
+
+    assert f"## {version} " in release_notes
+    assert f"**Package:** `pbikit {version}`" in evaluation
