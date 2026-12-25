@@ -50,6 +50,8 @@ pbikit requires Python 3.12 or newer.
 - Object names with spaces, apostrophes, punctuation, or non-ASCII characters are valid
   when passed plainly; let the CLI quote them. Filenames that are unsafe or collide
   case-insensitively fail closed instead of being sanitized.
+- Follow the single-writer rule: run one writer at a time against a semantic model and
+  wait for each mutation to finish before starting the next.
 - Keep legacy spellings, comments, unknown properties, and untouched bytes intact;
   legacy constructs produce advisory warnings and are not rewritten automatically.
 

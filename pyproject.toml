@@ -18,7 +18,8 @@ classifiers = [
     "Environment :: Console",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: MIT License",
-    "Operating System :: OS Independent",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
@@ -53,6 +54,7 @@ dev = [
     "types-PyYAML>=6.0",
     "prek>=0.6,<1",
     "pip-audit>=2.9,<3",
+    "twine>=6.2,<7",
 ]
 
 [tool.ruff]
@@ -92,6 +94,7 @@ show_missing = true
 
 [tool.uv.build-backend]
 source-include = [
+    "assets/**",
     "tests/**",
     "docs/**",
     "tools/**",

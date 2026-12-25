@@ -1,13 +1,13 @@
 <div align="center">
 
-<img src="./assets/logo.png" alt="pbikit logo" width="520">
+<img src="https://raw.githubusercontent.com/mudassir09/pbikit/main/assets/logo.png" alt="pbikit logo" width="520">
 
 <h3><em>A local CLI for authoring Power BI semantic models — built for coding agents</em></h3>
 
 [![Python - 3.12+](https://img.shields.io/badge/Python-3.12%2B-2ea44f?logo=python&logoColor=yellow)](https://www.python.org/)
 [![Managed by - uv](https://img.shields.io/badge/Managed_by-uv-purple?logo=uv)](https://github.com/astral-sh/uv)
 [![Type checked - ty](https://img.shields.io/badge/Type_checked-ty-orange)](https://github.com/astral-sh/ty)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/mudassir09/pbikit/blob/main/LICENSE)
 
 </div>
 
@@ -136,6 +136,13 @@ pbikit skills validate         # check they are intact
 `skills install` takes `--target` to install elsewhere and `--force` to replace existing
 skills that differ.
 
+### Single-writer rule
+
+Use one writer at a time for a semantic model. pbikit commits each multi-file change as
+one atomic unit and rolls back handled I/O failures, but it does not take a cross-process
+lock. Do not run two pbikit commands or another editor against the same model directory
+at the same time; wait for the first change to finish before starting the next one.
+
 ## Commands
 
 ```
@@ -164,16 +171,21 @@ Logs go to stderr, so stdout stays reserved for results. `--log-level` and `--lo
 
 ## Documentation
 
-- [CONTRIBUTING.md](CONTRIBUTING.md): development setup, PR process, test policy, releases.
-- [SECURITY.md](SECURITY.md): supported versions, private reporting, audit posture.
-- [GLOSSARY.md](GLOSSARY.md): the vocabulary used in code, tests, and diagnostics.
-- [docs/release-notes.md](docs/release-notes.md): 1.0.0 policy, supported Python range,
-  UUID v4 identifier exception, and the multi-file rollback guarantee and process-death
-  limit.
-- [docs/migration.md](docs/migration.md): why pbikit is not a drop-in replacement and
-  the removed command groups from the earlier CLI.
-- [docs/adr/](docs/adr/): architecture decision records.
+- [CONTRIBUTING.md](https://github.com/mudassir09/pbikit/blob/main/CONTRIBUTING.md):
+  development setup, PR process, test policy, releases.
+- [SECURITY.md](https://github.com/mudassir09/pbikit/blob/main/SECURITY.md): supported
+  versions, private reporting, audit posture.
+- [GLOSSARY.md](https://github.com/mudassir09/pbikit/blob/main/GLOSSARY.md): the
+  vocabulary used in code, tests, and diagnostics.
+- [docs/release-notes.md](https://github.com/mudassir09/pbikit/blob/main/docs/release-notes.md):
+  1.0.0 policy, supported Python range, UUID v4 identifier exception, and the multi-file
+  rollback guarantee and process-death limit.
+- [docs/migration.md](https://github.com/mudassir09/pbikit/blob/main/docs/migration.md):
+  why pbikit is not a drop-in replacement and the removed command groups from the
+  earlier CLI.
+- [docs/adr/](https://github.com/mudassir09/pbikit/tree/main/docs/adr): architecture
+  decision records.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/mudassir09/pbikit/blob/main/LICENSE).
