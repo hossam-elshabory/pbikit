@@ -4,25 +4,23 @@
 
 <h3><em>A CLI for authoring Power BI semantic models — built for coding agents</em></h3>
 
-[![CI](https://github.com/hossam-elshabory/pbikit/actions/workflows/ci.yml/badge.svg)](https://github.com/hossam-elshabory/pbikit/actions/workflows/ci.yml)
-[![PyPI](https://img.shields.io/pypi/v/pbikit.svg)](https://pypi.org/project/pbikit/)
 [![Python - 3.12+](https://img.shields.io/badge/Python-3.12%2B-2ea44f?logo=python&logoColor=yellow)](https://www.python.org/)
 [![Managed by - uv](https://img.shields.io/badge/Managed_by-uv-purple?logo=uv)](https://github.com/astral-sh/uv)
-[![Type checked - ty](https://img.shields.io/badge/Type_checked-ty-orange)](https://github.com/astral-sh/ty)
+[![Type checked - ty](https://img.shields.io/badge/Type_checked-ty-orange?logo=ty)](https://github.com/astral-sh/ty)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/hossam-elshabory/pbikit/blob/main/LICENSE)
 
 </div>
 
 pbikit reads and edits the TMDL files of a Power BI semantic model directly on disk. It
 inspects the model, validates it, and makes targeted changes to measures, tables, columns,
-and relationships. No Power BI Desktop required.
+and relationships.
 
 It is built for agents: every command can be planned before it runs and answers with one
 stable JSON shape, so a coding agent can drive it without guesswork.
 
 ## Requirements
 
-- **Python 3.12 or newer** (CI tests Python 3.12, 3.13, and 3.14 on Linux and Windows).
+- **Python 3.12 or newer**
 - [uv](https://docs.astral.sh/uv/getting-started/installation/) for the recommended tool
   install; the installed CLI itself needs no network access.
 
@@ -43,6 +41,27 @@ cd pbikit
 uv sync --locked --group dev
 uv run pbikit --help
 ```
+
+### Give this to your agent
+
+Copy this prompt into your coding agent. It installs pbikit, loads the bundled skills, and
+hands back to you.
+
+```text
+Set up pbikit in this project, then we will work on a Power BI semantic model.
+
+1. Install the CLI: `uv tool install pbikit` (if uv is missing, install it from
+   https://docs.astral.sh/uv/getting-started/installation/). Done when `pbikit --help`
+   runs.
+2. Install pbikit's Agent Skills into this project: `pbikit skills install --all`. Done
+   when `.agents/skills/pbikit/SKILL.md` exists.
+3. Read `.agents/skills/pbikit/SKILL.md` and follow it for this model work — it routes to
+   the task skill you need.
+
+Then tell me setup is ready and ask me which model and change to start with.
+```
+
+See [Agent skills](#agent-skills) for what each bundled skill covers.
 
 ## Quick start
 
@@ -169,16 +188,7 @@ command lists its flags.
 Logs go to stderr, so stdout stays reserved for results. `--log-level` and `--log-json`
 (env: `PBIKIT_LOG_LEVEL`, `PBIKIT_LOG_JSON`) control stderr output.
 
-## Documentation
-
-- [CONTRIBUTING.md](https://github.com/hossam-elshabory/pbikit/blob/main/CONTRIBUTING.md):
-  development setup, PR process, test policy, releases.
-- [SECURITY.md](https://github.com/hossam-elshabory/pbikit/blob/main/SECURITY.md): supported
-  versions, private reporting, audit posture.
-- [GLOSSARY.md](https://github.com/hossam-elshabory/pbikit/blob/main/GLOSSARY.md): the
-  vocabulary used in code, tests, and diagnostics.
-- [docs/adr/](https://github.com/hossam-elshabory/pbikit/tree/main/docs/adr): architecture
-  decision records.
+## Contribution
 
 > [!WARNING]
 > This project does not accept pull requests from anyone except the assigned
