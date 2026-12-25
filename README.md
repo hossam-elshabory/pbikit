@@ -1,13 +1,15 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/mudassir09/pbikit/main/assets/logo.png" alt="pbikit logo" width="520">
+<img src="https://raw.githubusercontent.com/hossam-elshabory/pbikit/main/assets/logo.png" alt="pbikit logo" width="520">
 
 <h3><em>A CLI for authoring Power BI semantic models — built for coding agents</em></h3>
 
+[![CI](https://github.com/hossam-elshabory/pbikit/actions/workflows/ci.yml/badge.svg)](https://github.com/hossam-elshabory/pbikit/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/pbikit.svg)](https://pypi.org/project/pbikit/)
 [![Python - 3.12+](https://img.shields.io/badge/Python-3.12%2B-2ea44f?logo=python&logoColor=yellow)](https://www.python.org/)
 [![Managed by - uv](https://img.shields.io/badge/Managed_by-uv-purple?logo=uv)](https://github.com/astral-sh/uv)
 [![Type checked - ty](https://img.shields.io/badge/Type_checked-ty-orange)](https://github.com/astral-sh/ty)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/mudassir09/pbikit/blob/main/LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/hossam-elshabory/pbikit/blob/main/LICENSE)
 
 </div>
 
@@ -36,7 +38,7 @@ uv tool install pbikit
 To work from a checkout:
 
 ```bash
-git clone https://github.com/mudassir09/pbikit
+git clone https://github.com/hossam-elshabory/pbikit
 cd pbikit
 uv sync --locked --group dev
 uv run pbikit --help
@@ -169,13 +171,13 @@ Logs go to stderr, so stdout stays reserved for results. `--log-level` and `--lo
 
 ## Documentation
 
-- [CONTRIBUTING.md](https://github.com/mudassir09/pbikit/blob/main/CONTRIBUTING.md):
+- [CONTRIBUTING.md](https://github.com/hossam-elshabory/pbikit/blob/main/CONTRIBUTING.md):
   development setup, PR process, test policy, releases.
-- [SECURITY.md](https://github.com/mudassir09/pbikit/blob/main/SECURITY.md): supported
+- [SECURITY.md](https://github.com/hossam-elshabory/pbikit/blob/main/SECURITY.md): supported
   versions, private reporting, audit posture.
-- [GLOSSARY.md](https://github.com/mudassir09/pbikit/blob/main/GLOSSARY.md): the
+- [GLOSSARY.md](https://github.com/hossam-elshabory/pbikit/blob/main/GLOSSARY.md): the
   vocabulary used in code, tests, and diagnostics.
-- [docs/adr/](https://github.com/mudassir09/pbikit/tree/main/docs/adr): architecture
+- [docs/adr/](https://github.com/hossam-elshabory/pbikit/tree/main/docs/adr): architecture
   decision records.
 
 > [!WARNING]
@@ -184,4 +186,4 @@ Logs go to stderr, so stdout stays reserved for results. `--log-level` and `--lo
 
 ## License
 
-MIT. See [LICENSE](https://github.com/mudassir09/pbikit/blob/main/LICENSE).
+MIT. See [LICENSE](https://github.com/hossam-elshabory/pbikit/blob/main/LICENSE).

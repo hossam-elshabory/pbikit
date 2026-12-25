@@ -321,6 +321,42 @@ def test_release_workflow_runs_psr_and_publish_wiring() -> None:
     assert "tags:" not in trigger_section
 
 
+def test_ci_workflows_set_job_timeouts_and_disable_checkout_credentials() -> None:
+    for name in ("ci.yml", "release.yml"):
+        workflow = _load_workflow(name)
+        for job_name, job in workflow["jobs"].items():
+            assert job.get("timeout-minutes"), f"{name}:{job_name}"
+            if job_name == "release":
+                continue
+            for step in job["steps"]:
+                if isinstance(step, dict) and str(step.get("uses", "")).startswith(
+                    "actions/checkout@"
+                ):
+                    assert step["with"]["persist-credentials"] is False, f"{name}:{job_name}"
+
+
+def test_ci_dependency_review_runs_on_pull_requests() -> None:
+    workflow = _load_workflow("ci.yml")
+    job = _job(workflow, "dependency-review")
+
+    assert job["if"] == "github.event_name == 'pull_request'"
+    assert job["permissions"] == {"contents": "read", "pull-requests": "write"}
+    assert any(
+        str(step.get("uses", "")).startswith("actions/dependency-review-action@")
+        for step in job["steps"]
+    )
+
+
+def test_release_workflow_verifies_psr_built_distributions() -> None:
+    workflow = _load_workflow("release.yml")
+    release = _job(workflow, "release")
+    script = _run_script(release)
+
+    assert "uv sync --locked --group dev" in script
+    assert "uv run twine check dist/*" in script
+    assert DISTRIBUTION_CHECK_COMMAND in script
+
+
 def test_all_workflow_actions_are_pinned_by_full_commit_sha() -> None:
     for name in ("ci.yml", "release.yml"):
         workflow = _load_workflow(name)
@@ -435,7 +471,6 @@ def test_psr_configuration_and_skill_version_stamps_match_locked_contract() -> N
     assert semantic_release["version_toml"] == ["pyproject.toml:project.version"]
     assert "version_variables" not in semantic_release
     assert semantic_release["build_command"] == (
-        "python -m pip install uv && "
         'uv lock --upgrade-package "$PACKAGE_NAME" && '
         "uv run --no-project python tools/stamp_skill_versions.py && "
         "git add uv.lock src/pbikit/skills && uv build"
@@ -755,7 +790,8 @@ def test_readme_links_and_logo_use_absolute_github_urls() -> None:
     assert targets
     assert all(target.startswith("https://") for target in targets), targets
     assert (
-        'src="https://raw.githubusercontent.com/mudassir09/pbikit/main/assets/logo.png"' in readme
+        'src="https://raw.githubusercontent.com/hossam-elshabory/pbikit/main/assets/logo.png"'
+        in readme
     )
     for document in ("CONTRIBUTING.md", "SECURITY.md", "GLOSSARY.md", "LICENSE"):
         assert any(target.endswith(f"/main/{document}") for target in targets), document

@@ -35,11 +35,11 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/mudassir09/pbikit"
-Repository = "https://github.com/mudassir09/pbikit"
-Issues = "https://github.com/mudassir09/pbikit/issues"
-Changelog = "https://github.com/mudassir09/pbikit/blob/main/CHANGELOG.md"
-"Security Policy" = "https://github.com/mudassir09/pbikit/security/policy"
+Homepage = "https://github.com/hossam-elshabory/pbikit"
+Repository = "https://github.com/hossam-elshabory/pbikit"
+Issues = "https://github.com/hossam-elshabory/pbikit/issues"
+Changelog = "https://github.com/hossam-elshabory/pbikit/blob/main/CHANGELOG.md"
+"Security Policy" = "https://github.com/hossam-elshabory/pbikit/security/policy"
 
 [project.scripts]
 pbikit = "pbikit.cli:main"
@@ -116,7 +116,7 @@ commit_parser = "conventional"
 tag_format = "v{version}"
 allow_zero_version = false
 version_toml = ["pyproject.toml:project.version"]
-build_command = 'python -m pip install uv && uv lock --upgrade-package "$PACKAGE_NAME" && uv run --no-project python tools/stamp_skill_versions.py && git add uv.lock src/pbikit/skills && uv build'
+build_command = 'uv lock --upgrade-package "$PACKAGE_NAME" && uv run --no-project python tools/stamp_skill_versions.py && git add uv.lock src/pbikit/skills && uv build'
 
 [tool.semantic_release.commit_parser_options]
 parse_squash_commits = true

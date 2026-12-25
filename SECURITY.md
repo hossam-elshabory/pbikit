@@ -13,7 +13,7 @@ line).
 ## Reporting a vulnerability
 
 Report vulnerabilities privately through GitHub private vulnerability reporting on
-the [`mudassir09/pbikit`](https://github.com/mudassir09/pbikit/security/advisories/new)
+the [`hossam-elshabory/pbikit`](https://github.com/hossam-elshabory/pbikit/security/advisories/new)
 repository. Do not open a public issue for security reports.
 
 ## File commit safety

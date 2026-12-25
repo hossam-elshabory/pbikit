@@ -65,7 +65,8 @@ the locked sync, lint, format, type, dependency audit, and build checks, and `ve
 Ubuntu/Windows Python 3.12, 3.13, and 3.14 test matrix. The pre-release `smoke` job
 installs the built wheel in clean environments on Ubuntu and Windows before the
 `release` job runs PSR to create the version commit, `vX.Y.Z` tag, changelog entry,
-and GitHub Release. `testpypi` publishes the same distributions to TestPyPI through
+and GitHub Release, then checks the release distributions with `twine check` and the
+distribution-contents validator. `testpypi` publishes the same distributions to TestPyPI through
 OIDC Trusted Publishing in the `testpypi` environment, then installs and verifies
 the console script in a clean environment. Only after that gate passes does
 `publish` upload to PyPI through OIDC Trusted Publishing in the `pypi` environment
