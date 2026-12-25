@@ -362,6 +362,8 @@ def test_required_docs_and_adrs_are_complete_against_the_spec() -> None:
         "docs/adr/0001-lossless-tmdl-document-edits.md",
         "docs/adr/0002-two-narrow-ports-and-tmdl-local-store.md",
         "docs/agent-evaluation.md",
+        "docs/release-notes.md",
+        "docs/migration.md",
     )
     for relative in required_files:
         path = REPO_ROOT / relative
@@ -413,6 +415,36 @@ def test_required_docs_and_adrs_are_complete_against_the_spec() -> None:
     assert "lossless" in adr1.lower()
     assert "ModelStore" in adr1 or "ModelStore" in adr2
     assert "DaxAnalyzer" in adr2
+
+
+def test_release_notes_and_migration_document_the_1_0_0_policy() -> None:
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    release_notes = (DOCS / "release-notes.md").read_text(encoding="utf-8")
+    migration = (DOCS / "migration.md").read_text(encoding="utf-8")
+    security = (REPO_ROOT / "SECURITY.md").read_text(encoding="utf-8")
+
+    assert "Python 3.14 or newer" in readme
+    assert "1.0.0" in readme
+    assert "not a drop-in replacement" in migration
+    for removed_group in (
+        "report",
+        "visual",
+        "deploy",
+        "govern",
+        "connections",
+        "fabric",
+        "tenant",
+        "server",
+        "mcp",
+    ):
+        assert f"`{removed_group}`" in migration, removed_group
+    assert "UUID v4" in release_notes
+    assert "exception" in release_notes.lower()
+    assert "byte-identical" in release_notes
+    assert "process death" in release_notes.lower()
+    assert "no crash-recovery journal" in release_notes
+    assert "1.x" in security
+    assert "1.0.0" in security
 
 
 def test_scripted_agent_evaluation_results_are_recorded() -> None:

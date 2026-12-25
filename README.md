@@ -18,6 +18,14 @@ and relationships. No Power BI Desktop required.
 It is built for agents: every command can be planned before it runs and answers with one
 stable JSON shape, so a coding agent can drive it without guesswork.
 
+## Requirements
+
+- **Python 3.14 or newer** (CI tests Python 3.14 and 3.15 on Linux and Windows).
+- [uv](https://docs.astral.sh/uv/getting-started/installation/) for the recommended tool
+  install; the installed CLI itself needs no network access.
+
+The first public release of pbikit is **1.0.0**.
+
 ## Install
 
 You need git and [uv](https://docs.astral.sh/uv/getting-started/installation/). uv installs
@@ -159,6 +167,11 @@ Logs go to stderr, so stdout stays reserved for results. `--log-level` and `--lo
 - [CONTRIBUTING.md](CONTRIBUTING.md): development setup, PR process, test policy, releases.
 - [SECURITY.md](SECURITY.md): supported versions, private reporting, audit posture.
 - [GLOSSARY.md](GLOSSARY.md): the vocabulary used in code, tests, and diagnostics.
+- [docs/release-notes.md](docs/release-notes.md): 1.0.0 policy, supported Python range,
+  UUID v4 identifier exception, and the multi-file rollback guarantee and process-death
+  limit.
+- [docs/migration.md](docs/migration.md): why pbikit is not a drop-in replacement and
+  the removed command groups from the earlier CLI.
 - [docs/adr/](docs/adr/): architecture decision records.
 
 ## License
