@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
@@ -96,6 +97,19 @@ def _property_value(node: TmdlNode) -> str | None:
     return None
 
 
+_SITE_CACHE: ContextVar[tuple[int, tuple[_DeclarationSite, ...]] | None] = ContextVar(
+    "pbikit_rule_sites",
+    default=None,
+)
+
+
+def _declaration_sites(snapshot: Snapshot) -> tuple[_DeclarationSite, ...]:
+    cached = _SITE_CACHE.get()
+    if cached is not None and cached[0] == id(snapshot):
+        return cached[1]
+    return tuple(_iter_declaration_sites(snapshot))
+
+
 def _iter_declaration_sites(snapshot: Snapshot) -> Iterator[_DeclarationSite]:
     for document in snapshot.documents:
         stack: list[tuple[TmdlNode, tuple[TmdlNode, ...], tuple[tuple[str, str], ...]]] = [
@@ -124,13 +138,13 @@ def _group_declarations(
     snapshot: Snapshot,
 ) -> dict[tuple[tuple[str, str], ...], list[_DeclarationSite]]:
     grouped: dict[tuple[tuple[str, str], ...], list[_DeclarationSite]] = {}
-    for site in _iter_declaration_sites(snapshot):
+    for site in _declaration_sites(snapshot):
         grouped.setdefault(site.path_key, []).append(site)
     return grouped
 
 
 def _iter_root_declarations(snapshot: Snapshot) -> Iterator[tuple[TmdlDocument, TmdlNode]]:
-    for site in _iter_declaration_sites(snapshot):
+    for site in _declaration_sites(snapshot):
         if not site.ancestors:
             yield site.document, site.node
 
@@ -499,7 +513,7 @@ def _check_unsafe_filename(snapshot: Snapshot) -> tuple[Diagnostic, ...]:
 
 def _check_missing_ref_target(snapshot: Snapshot) -> tuple[Diagnostic, ...]:
     diagnostics: list[Diagnostic] = []
-    for site in _iter_declaration_sites(snapshot):
+    for site in _declaration_sites(snapshot):
         if _kind(site.node) != "level":
             continue
         table_node = next(
@@ -687,7 +701,7 @@ def _check_relationship_duplicate(snapshot: Snapshot) -> tuple[Diagnostic, ...]:
 
 def _check_column_missing_sort_target(snapshot: Snapshot) -> tuple[Diagnostic, ...]:
     diagnostics: list[Diagnostic] = []
-    for site in _iter_declaration_sites(snapshot):
+    for site in _declaration_sites(snapshot):
         if _kind(site.node) != "column":
             continue
         table_node = next(
@@ -737,7 +751,7 @@ def _check_column_missing_sort_target(snapshot: Snapshot) -> tuple[Diagnostic, .
 
 def _check_measure_missing_table(snapshot: Snapshot) -> tuple[Diagnostic, ...]:
     diagnostics: list[Diagnostic] = []
-    for site in _iter_declaration_sites(snapshot):
+    for site in _declaration_sites(snapshot):
         if _kind(site.node) != "measure":
             continue
         if any(_kind(ancestor) == "table" for ancestor in site.ancestors):
@@ -838,6 +852,17 @@ def validate_snapshot(
     suppressed_documents: frozenset[DocumentId] = frozenset(),
 ) -> tuple[Diagnostic, ...]:
     """Run registered rules, stamping ids/severities, and return ordered diagnostics."""
+    token = _SITE_CACHE.set((id(snapshot), tuple(_iter_declaration_sites(snapshot))))
+    try:
+        return _run_rules(snapshot, suppressed_documents)
+    finally:
+        _SITE_CACHE.reset(token)
+
+
+def _run_rules(
+    snapshot: Snapshot,
+    suppressed_documents: frozenset[DocumentId],
+) -> tuple[Diagnostic, ...]:
     collected: list[Diagnostic] = []
     for rule in RULES:
         if suppressed_documents and rule.id in _CROSS_DOCUMENT_RULE_IDS:

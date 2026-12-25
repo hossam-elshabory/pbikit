@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from bisect import bisect_right
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
@@ -104,11 +104,17 @@ class DaxTableIndex:
 
     name: ObjectName
     columns: tuple[ObjectName, ...]
+    _columns_by_key: dict[str, ObjectName] = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        by_key: dict[str, ObjectName] = {}
+        for column in self.columns:
+            by_key.setdefault(column.key, column)
+        object.__setattr__(self, "_columns_by_key", by_key)
 
     def column(self, name: ObjectName) -> ObjectName | None:
         """Return the matching column case-insensitively, if present."""
-        key = name.key
-        return next((column for column in self.columns if column.key == key), None)
+        return self._columns_by_key.get(name.key)
 
 
 class DaxIndexCompleteness(StrEnum):
@@ -125,6 +131,22 @@ class DaxModelIndex:
     tables: tuple[DaxTableIndex, ...]
     measures: tuple[ObjectName, ...]
     completeness: DaxIndexCompleteness = DaxIndexCompleteness.COMPLETE
+    _tables_by_key: dict[str, DaxTableIndex] = field(init=False, repr=False, compare=False)
+    _measures_by_key: dict[str, tuple[ObjectName, ...]] = field(
+        init=False, repr=False, compare=False
+    )
+
+    def __post_init__(self) -> None:
+        tables_by_key: dict[str, DaxTableIndex] = {}
+        for table in self.tables:
+            tables_by_key.setdefault(table.name.key, table)
+        grouped: dict[str, list[ObjectName]] = {}
+        for measure in self.measures:
+            grouped.setdefault(measure.key, []).append(measure)
+        object.__setattr__(self, "_tables_by_key", tables_by_key)
+        object.__setattr__(
+            self, "_measures_by_key", {key: tuple(items) for key, items in grouped.items()}
+        )
 
     @property
     def is_complete(self) -> bool:
@@ -133,13 +155,11 @@ class DaxModelIndex:
 
     def table(self, name: ObjectName) -> DaxTableIndex | None:
         """Return the matching table case-insensitively, if present."""
-        key = name.key
-        return next((table for table in self.tables if table.name.key == key), None)
+        return self._tables_by_key.get(name.key)
 
     def measures_named(self, name: ObjectName) -> tuple[ObjectName, ...]:
         """Return every model measure matching ``name`` case-insensitively."""
-        key = name.key
-        return tuple(measure for measure in self.measures if measure.key == key)
+        return self._measures_by_key.get(name.key, ())
 
 
 @dataclass(frozen=True, slots=True)

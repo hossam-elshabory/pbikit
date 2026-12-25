@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -678,3 +679,32 @@ def test_unknown_functions_are_never_rejected() -> None:
     assert not [
         diagnostic for diagnostic in result.diagnostics if diagnostic.severity is Severity.ERROR
     ]
+
+
+def test_model_index_case_insensitive_lookups_keep_declaration_order_and_speed() -> None:
+    measures = tuple(ObjectName(f"Measure {index}") for index in range(5000))
+    tables = tuple(
+        DaxTableIndex(
+            name=ObjectName(f"T{index}"),
+            columns=(ObjectName("C0"), ObjectName("C1")),
+        )
+        for index in range(40)
+    )
+    index = DaxModelIndex(tables=tables, measures=measures)
+
+    started = time.perf_counter()
+    for position in range(5000):
+        name = ObjectName(f"MEASURE {position}")
+        assert index.measures_named(name) == (measures[position],)
+        assert index.table(ObjectName(f"t{position % 40}")) is not None
+    elapsed = time.perf_counter() - started
+    assert elapsed < 1.0, f"5000 indexed lookups took {elapsed:.3f}s"
+
+    duplicates = DaxModelIndex(
+        tables=(),
+        measures=(ObjectName("M"), ObjectName("Other"), ObjectName("m")),
+    )
+    assert duplicates.measures_named(ObjectName("m")) == (
+        ObjectName("M"),
+        ObjectName("m"),
+    )

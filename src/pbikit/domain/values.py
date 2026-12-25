@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import override
 
@@ -51,14 +51,16 @@ class ObjectName:
 
     value: str
     raw: str | None = None
+    _key: str = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if not self.value:
             raise ValueError(_EMPTY_NAME)
+        object.__setattr__(self, "_key", self.value.casefold())
 
     @property
     def key(self) -> str:
-        return self.value.casefold()
+        return self._key
 
     @override
     def __eq__(self, other: object) -> bool:
