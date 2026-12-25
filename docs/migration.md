@@ -51,10 +51,12 @@ The following command groups from the earlier `pbi` CLI are removed in `pbikit`:
 - `migrate` — project migration helper
 - `skill-validate` — replaced by `pbikit skills validate`
 
-## Kept command groups
+## Kept command groups and new local authoring commands
 
 The old `model`, `measure`, and `skills` groups have a `pbikit` equivalent, but their
-flags and output envelope may differ from the earlier CLI:
+flags and output envelope may differ from the earlier CLI. `table`, `column`, and
+`relationship` are local authoring groups in `pbikit` (the earlier CLI exposed some of
+these operations under its `model` group):
 
 - `pbikit model inspect|validate`
 - `pbikit measure add|update|delete|list`

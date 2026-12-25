@@ -18,13 +18,13 @@ and relationships. No Power BI Desktop required.
 It is built for agents: every command can be planned before it runs and answers with one
 stable JSON shape, so a coding agent can drive it without guesswork.
 
+This documentation covers pbikit **1.0.0**, the first public release.
+
 ## Requirements
 
 - **Python 3.14 or newer** (CI tests Python 3.14 and 3.15 on Linux and Windows).
 - [uv](https://docs.astral.sh/uv/getting-started/installation/) for the recommended tool
   install; the installed CLI itself needs no network access.
-
-The first public release of pbikit is **1.0.0**.
 
 ## Install
 

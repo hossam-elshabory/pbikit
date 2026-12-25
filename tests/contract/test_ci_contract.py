@@ -417,34 +417,78 @@ def test_required_docs_and_adrs_are_complete_against_the_spec() -> None:
     assert "DaxAnalyzer" in adr2
 
 
-def test_release_notes_and_migration_document_the_1_0_0_policy() -> None:
+def test_readme_states_supported_python_range_and_first_release_version() -> None:
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-    release_notes = (DOCS / "release-notes.md").read_text(encoding="utf-8")
-    migration = (DOCS / "migration.md").read_text(encoding="utf-8")
-    security = (REPO_ROOT / "SECURITY.md").read_text(encoding="utf-8")
 
     assert "Python 3.14 or newer" in readme
     assert "1.0.0" in readme
-    assert "not a drop-in replacement" in migration
-    for removed_group in (
-        "report",
-        "visual",
-        "deploy",
-        "govern",
-        "connections",
-        "fabric",
-        "tenant",
-        "server",
-        "mcp",
-    ):
-        assert f"`{removed_group}`" in migration, removed_group
+    assert "first public release" in readme
+
+
+def test_release_notes_document_policy_exceptions_and_commit_guarantee() -> None:
+    release_notes = (DOCS / "release-notes.md").read_text(encoding="utf-8")
+
     assert "UUID v4" in release_notes
-    assert "exception" in release_notes.lower()
+    assert "intentional exception to output determinism" in release_notes
     assert "byte-identical" in release_notes
     assert "process death" in release_notes.lower()
     assert "no crash-recovery journal" in release_notes
+
+
+def test_security_policy_matches_version_line_and_documents_commit_limit() -> None:
+    security = (REPO_ROOT / "SECURITY.md").read_text(encoding="utf-8")
+
     assert "1.x" in security
     assert "1.0.0" in security
+    assert "byte-identical" in security
+    assert "no crash-recovery journal" in security
+
+
+def test_migration_note_states_no_drop_in_replacement_and_lists_removed_groups() -> None:
+    migration = (DOCS / "migration.md").read_text(encoding="utf-8")
+
+    assert "not a drop-in replacement" in migration
+    for removed_group in (
+        "source",
+        "sql",
+        "lakehouse",
+        "notebook",
+        "dax",
+        "report",
+        "project",
+        "visual",
+        "layout",
+        "theme",
+        "govern",
+        "deploy",
+        "docs",
+        "database",
+        "server",
+        "watch",
+        "security",
+        "partition",
+        "filter",
+        "trace",
+        "connections",
+        "env",
+        "snapshot",
+        "fabric",
+        "calendar",
+        "repl",
+        "custom-visual",
+        "tenant",
+        "test",
+        "init",
+        "diff",
+        "mcp",
+        "ask",
+        "introspect",
+        "pquery",
+        "ops",
+        "migrate",
+        "skill-validate",
+    ):
+        assert f"`{removed_group}`" in migration, removed_group
 
 
 def test_scripted_agent_evaluation_results_are_recorded() -> None:

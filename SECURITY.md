@@ -3,7 +3,7 @@
 ## Supported versions
 
 Security fixes are provided for the latest released minor line of `pbikit`. The
-published supported line starts at `1.0.0`; the `1.x` line is the first supported line.
+published supported line starts at `1.0.0` (the `1.x` line).
 
 | Version | Supported |
 | --- | --- |
@@ -15,6 +15,19 @@ published supported line starts at `1.0.0`; the `1.x` line is the first supporte
 Report vulnerabilities privately through GitHub private vulnerability reporting on
 the [`mudassir09/pbikit`](https://github.com/mudassir09/pbikit/security/advisories/new)
 repository. Do not open a public issue for security reports.
+
+## File commit safety
+
+A multi-file change is staged, fsynced, and backed up before replacement. If a
+filesystem operation fails during commit, pbikit rolls back the files already replaced
+and reports `io.commit-failed`; when rollback succeeds, the model is byte-identical to
+its state before the command.
+
+This guarantee covers handled I/O failures, not process death. If the process is killed
+or crashes between per-file renames (for example power loss, `SIGKILL`, or an OOM kill),
+there is no crash-recovery journal, so the model can be left partially applied and
+temporary or backup files can remain. Restore from version control if a commit is
+interrupted this way. Crash-atomic multi-file recovery is future hardening.
 
 ## Audit posture
 
