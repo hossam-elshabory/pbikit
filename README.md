@@ -2,7 +2,7 @@
 
 <img src="https://raw.githubusercontent.com/mudassir09/pbikit/main/assets/logo.png" alt="pbikit logo" width="520">
 
-<h3><em>A local CLI for authoring Power BI semantic models — built for coding agents</em></h3>
+<h3><em>A CLI for authoring Power BI semantic models — built for coding agents</em></h3>
 
 [![Python - 3.12+](https://img.shields.io/badge/Python-3.12%2B-2ea44f?logo=python&logoColor=yellow)](https://www.python.org/)
 [![Managed by - uv](https://img.shields.io/badge/Managed_by-uv-purple?logo=uv)](https://github.com/astral-sh/uv)
@@ -17,8 +17,6 @@ and relationships. No Power BI Desktop required.
 
 It is built for agents: every command can be planned before it runs and answers with one
 stable JSON shape, so a coding agent can drive it without guesswork.
-
-This documentation covers pbikit **1.0.0**, the first public release.
 
 ## Requirements
 
@@ -177,14 +175,12 @@ Logs go to stderr, so stdout stays reserved for results. `--log-level` and `--lo
   versions, private reporting, audit posture.
 - [GLOSSARY.md](https://github.com/mudassir09/pbikit/blob/main/GLOSSARY.md): the
   vocabulary used in code, tests, and diagnostics.
-- [docs/release-notes.md](https://github.com/mudassir09/pbikit/blob/main/docs/release-notes.md):
-  1.0.0 policy, supported Python range, UUID v4 identifier exception, and the multi-file
-  rollback guarantee and process-death limit.
-- [docs/migration.md](https://github.com/mudassir09/pbikit/blob/main/docs/migration.md):
-  why pbikit is not a drop-in replacement and the removed command groups from the
-  earlier CLI.
 - [docs/adr/](https://github.com/mudassir09/pbikit/tree/main/docs/adr): architecture
   decision records.
+
+> [!WARNING]
+> This project does not accept pull requests from anyone except the assigned
+> maintainers. If you want to make changes, please fork the project.
 
 ## License
 

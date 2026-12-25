@@ -470,9 +470,6 @@ def test_required_docs_and_adrs_are_complete_against_the_spec() -> None:
         "docs/adr/0001-lossless-tmdl-document-edits.md",
         "docs/adr/0002-two-narrow-ports-and-tmdl-local-store.md",
         "docs/adr/0003-python-312-support-floor.md",
-        "docs/agent-evaluation.md",
-        "docs/release-notes.md",
-        "docs/migration.md",
     )
     for relative in required_files:
         path = REPO_ROOT / relative
@@ -526,23 +523,21 @@ def test_required_docs_and_adrs_are_complete_against_the_spec() -> None:
     assert "DaxAnalyzer" in adr2
 
 
-def test_readme_states_supported_python_range_and_first_release_version() -> None:
+def test_readme_states_supported_python_range_without_version() -> None:
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
 
     assert "Python 3.12 or newer" in readme
-    assert "1.0.0" in readme
-    assert "first public release" in readme
+    assert "1.0.0" not in readme
+    assert "first public release" not in readme
 
 
 def test_python_312_floor_is_documented_in_docs_adr_and_bundled_skills() -> None:
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     contributing = (REPO_ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
-    release_notes = (DOCS / "release-notes.md").read_text(encoding="utf-8")
     adr = (DOCS / "adr" / "0003-python-312-support-floor.md").read_text(encoding="utf-8")
 
     assert "Python 3.12 or newer" in readme
     assert "Python 3.12" in contributing
-    assert "Python 3.12 or newer" in release_notes
     assert "Python 3.12" in adr
     router = REPO_ROOT / "src" / "pbikit" / "skills" / "pbikit" / "SKILL.md"
     router_text = router.read_text(encoding="utf-8")
@@ -554,86 +549,13 @@ def test_python_312_floor_is_documented_in_docs_adr_and_bundled_skills() -> None
         assert "Python 3.12" not in path.read_text(encoding="utf-8"), path
 
 
-def test_release_notes_document_policy_exceptions_and_commit_guarantee() -> None:
-    release_notes = (DOCS / "release-notes.md").read_text(encoding="utf-8")
-
-    assert "UUID v4" in release_notes
-    assert "intentional exception to output determinism" in release_notes
-    assert "byte-identical" in release_notes
-    assert "process death" in release_notes.lower()
-    assert "no crash-recovery journal" in release_notes
-
-
 def test_security_policy_matches_version_line_and_documents_commit_limit() -> None:
     security = (REPO_ROOT / "SECURITY.md").read_text(encoding="utf-8")
 
     assert "1.x" in security
-    assert "1.0.0" in security
+    assert "1.0.0" not in security
     assert "byte-identical" in security
     assert "no crash-recovery journal" in security
-
-
-def test_migration_note_states_no_drop_in_replacement_and_lists_removed_groups() -> None:
-    migration = (DOCS / "migration.md").read_text(encoding="utf-8")
-
-    assert "not a drop-in replacement" in migration
-    for removed_group in (
-        "source",
-        "sql",
-        "lakehouse",
-        "notebook",
-        "dax",
-        "report",
-        "project",
-        "visual",
-        "layout",
-        "theme",
-        "govern",
-        "deploy",
-        "docs",
-        "database",
-        "server",
-        "watch",
-        "security",
-        "partition",
-        "filter",
-        "trace",
-        "connections",
-        "env",
-        "snapshot",
-        "fabric",
-        "calendar",
-        "repl",
-        "custom-visual",
-        "tenant",
-        "test",
-        "init",
-        "diff",
-        "mcp",
-        "ask",
-        "introspect",
-        "pquery",
-        "ops",
-        "migrate",
-        "skill-validate",
-    ):
-        assert f"`{removed_group}`" in migration, removed_group
-
-
-def test_scripted_agent_evaluation_results_are_recorded() -> None:
-    evaluation = (DOCS / "agent-evaluation.md").read_text(encoding="utf-8")
-
-    for fragment in (
-        "Add measure",
-        "Fix broken reference",
-        "Add relationship",
-        "PASS",
-        "measure add",
-        "measure update",
-        "relationship add",
-        "dax.reference.unknown-table",
-    ):
-        assert fragment in evaluation, fragment
 
 
 def _current_version() -> str:
@@ -809,15 +731,6 @@ def test_installed_package_version_matches_project_metadata() -> None:
     assert pbikit.__version__ == _current_version()
 
 
-def test_release_candidate_docs_agree_with_project_version() -> None:
-    version = _current_version()
-    release_notes = (DOCS / "release-notes.md").read_text(encoding="utf-8")
-    evaluation = (DOCS / "agent-evaluation.md").read_text(encoding="utf-8")
-
-    assert f"## {version} " in release_notes
-    assert f"**Package:** `pbikit {version}`" in evaluation
-
-
 def test_package_metadata_declares_tested_operating_systems() -> None:
     classifiers = _load_pyproject()["project"]["classifiers"]
 
@@ -825,6 +738,14 @@ def test_package_metadata_declares_tested_operating_systems() -> None:
     assert "Operating System :: POSIX :: Linux" in classifiers
     assert "Operating System :: OS Independent" not in classifiers
     assert not any("macos" in classifier.lower() for classifier in classifiers)
+
+
+def test_readme_and_contributing_warn_that_prs_are_maintainer_only() -> None:
+    for name in ("README.md", "CONTRIBUTING.md"):
+        text = (REPO_ROOT / name).read_text(encoding="utf-8")
+        assert "> [!WARNING]" in text, name
+        assert "does not accept pull requests from anyone except the assigned" in text, name
+        assert "fork the project" in text, name
 
 
 def test_readme_links_and_logo_use_absolute_github_urls() -> None:
@@ -838,8 +759,7 @@ def test_readme_links_and_logo_use_absolute_github_urls() -> None:
     )
     for document in ("CONTRIBUTING.md", "SECURITY.md", "GLOSSARY.md", "LICENSE"):
         assert any(target.endswith(f"/main/{document}") for target in targets), document
-    for document in ("release-notes.md", "migration.md"):
-        assert any(target.endswith(f"/main/docs/{document}") for target in targets), document
+    assert any(target.endswith("/main/docs/adr") for target in targets)
 
 
 def test_sdist_configuration_includes_image_assets() -> None:

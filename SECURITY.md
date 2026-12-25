@@ -2,8 +2,8 @@
 
 ## Supported versions
 
-Security fixes are provided for the latest released minor line of `pbikit`. The
-published supported line starts at `1.0.0` (the `1.x` line).
+Security fixes are provided for the latest released minor line of `pbikit` (the `1.x`
+line).
 
 | Version | Supported |
 | --- | --- |

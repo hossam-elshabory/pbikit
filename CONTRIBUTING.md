@@ -1,5 +1,9 @@
 # Contributing
 
+> [!WARNING]
+> This project does not accept pull requests from anyone except the assigned
+> maintainers. If you want to make changes, please fork the project.
+
 ## Development setup
 
 `pbikit` targets Python 3.12+ and uses `uv` for environment and dependency management.
@@ -48,8 +52,7 @@ Install the git hooks with `uv run prek install`. Hooks are configured in
 ## Releases
 
 Releases are managed by python-semantic-release (PSR) from Conventional Commits on
-`main`. The project starts at `1.0.0`, the first automated release target;
-`allow_zero_version = false` refuses a 0.x publication. Never hand-edit
+`main`; `allow_zero_version = false` refuses a 0.x publication. Never hand-edit
 `CHANGELOG.md` or the skill version stamps — PSR updates `pyproject.toml` and
 `CHANGELOG.md`, and its release `build_command`
 runs `tools/stamp_skill_versions.py` to rewrite both `metadata.pbikit.*` versions
