@@ -9,8 +9,6 @@ from pbikit.domain.dax import DaxTokenKind
 __all__ = ["LexError", "LexedToken", "lex"]
 
 _NEWLINES = frozenset("\r\n\u0085\u2028\u2029")
-_IDENTIFIER_START = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_")
-_IDENTIFIER_CONTINUE = _IDENTIFIER_START | frozenset("0123456789")
 _DIGITS = frozenset("0123456789")
 _KEYWORDS = frozenset(
     {
@@ -127,9 +125,17 @@ def _scan_number_or_identifier(text: str, index: int) -> LexedToken | LexError |
         end = _scan_number(text, index)
         raw = text[index:end]
         return LexedToken(DaxTokenKind.NUMBER, raw, raw, index, end)
-    if char in _IDENTIFIER_START:
+    if _is_identifier_start(char):
         return _scan_identifier(text, index)
     return None
+
+
+def _is_identifier_start(char: str) -> bool:
+    return char == "_" or char.isalpha()
+
+
+def _is_identifier_continue(char: str) -> bool:
+    return _is_identifier_start(char) or char in _DIGITS
 
 
 def _scan_operator_or_punctuation(text: str, index: int) -> LexedToken | LexError | None:
@@ -334,11 +340,11 @@ def _scan_number(text: str, start: int) -> int:
 def _scan_identifier(text: str, start: int) -> LexedToken | LexError:
     index = start
     length = len(text)
-    while index < length and text[index] in _IDENTIFIER_CONTINUE:
+    while index < length and _is_identifier_continue(text[index]):
         index += 1
-    while index + 1 < length and text[index] == "." and text[index + 1] in _IDENTIFIER_START:
+    while index + 1 < length and text[index] == "." and _is_identifier_start(text[index + 1]):
         index += 2
-        while index < length and text[index] in _IDENTIFIER_CONTINUE:
+        while index < length and _is_identifier_continue(text[index]):
             index += 1
     raw = text[start:index]
     if raw.casefold() == "dt" and _dt_looks_like_malformed_literal(text, index):

@@ -72,6 +72,10 @@ def _model_index() -> DaxModelIndex:
                 columns=(ObjectName("Montant"),),
             ),
             DaxTableIndex(
+                name=ObjectName("Éclair"),
+                columns=(ObjectName("Montant"),),
+            ),
+            DaxTableIndex(
                 name=ObjectName("Sales 'Data"),
                 columns=(ObjectName("EscapedCol"),),
             ),
