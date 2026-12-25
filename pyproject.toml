@@ -7,7 +7,7 @@ name = "pbikit"
 version = "1.0.0"
 description = "Local CLI for authoring Power BI TMDL semantic models"
 readme = "README.md"
-requires-python = ">=3.14"
+requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Mudassir", email = "mir.mudassir1@gmail.com" }]
@@ -19,8 +19,9 @@ classifiers = [
     "Intended Audience :: Developers",
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
-    "Programming Language :: Python :: 3.15",
     "Topic :: Office/Business",
     "Typing :: Typed",
 ]
@@ -56,7 +57,7 @@ dev = [
 
 [tool.ruff]
 line-length = 100
-target-version = "py314"
+target-version = "py312"
 
 [tool.ruff.lint]
 select = ["ALL"]
@@ -102,7 +103,7 @@ source-include = [
 ]
 
 [tool.ty.environment]
-python-version = "3.14"
+python-version = "3.12"
 
 [tool.ty.rules]
 all = "error"

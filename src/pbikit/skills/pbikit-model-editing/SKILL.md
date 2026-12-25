@@ -12,6 +12,7 @@ metadata:
 
 Use this skill to add, update, or delete tables, columns, and relationships in a local
 pbikit semantic model. Follow locate → inspect → plan → apply → validate.
+pbikit requires Python 3.12 or newer.
 
 ## Workflow
 

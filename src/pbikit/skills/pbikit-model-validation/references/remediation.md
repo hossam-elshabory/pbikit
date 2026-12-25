@@ -1,5 +1,7 @@
 # Validation diagnostic remediation
 
+pbikit supports Python 3.12 or newer on Linux and Windows.
+
 Read this reference when `pbikit model validate --json` reports hard diagnostics or
 advisory warnings, or when a command failure needs a concrete next action. Work
 diagnostics in location order and re-run validation after each fix.

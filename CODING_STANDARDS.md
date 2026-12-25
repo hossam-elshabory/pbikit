@@ -68,7 +68,7 @@ Tooling enforces formatting, import order, most lint rules, and type checking. R
 
 - Write docstrings on public modules, classes, and functions where the contract is not obvious from the name and annotations. Describe inputs, outputs, invariants, and side effects rather than implementation steps.
 - Use comments to explain why a non-obvious choice exists, such as format preservation, ordering, or fail-closed behavior. Delete comments that restate the code, commented-out code, and stale TODOs.
-- Target Python 3.14+ syntax and the five locked runtime dependencies. Use the standard library first and add packages only through an explicit decision. Keep parsers hand-written; do not add generated parser files.
+- Target Python 3.12+ syntax and the five locked runtime dependencies. Use the standard library first and add packages only through an explicit decision. Keep parsers hand-written; do not add generated parser files.
 
 ## Lossless TMDL and edit safety
 

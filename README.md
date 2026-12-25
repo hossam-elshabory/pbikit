@@ -4,7 +4,7 @@
 
 <h3><em>A local CLI for authoring Power BI semantic models — built for coding agents</em></h3>
 
-[![Python - 3.14+](https://img.shields.io/badge/Python-3.14%2B-2ea44f?logo=python&logoColor=yellow)](https://www.python.org/)
+[![Python - 3.12+](https://img.shields.io/badge/Python-3.12%2B-2ea44f?logo=python&logoColor=yellow)](https://www.python.org/)
 [![Managed by - uv](https://img.shields.io/badge/Managed_by-uv-purple?logo=uv)](https://github.com/astral-sh/uv)
 [![Type checked - ty](https://img.shields.io/badge/Type_checked-ty-orange)](https://github.com/astral-sh/ty)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -22,7 +22,7 @@ This documentation covers pbikit **1.0.0**, the first public release.
 
 ## Requirements
 
-- **Python 3.14 or newer** (CI tests Python 3.14 and 3.15 on Linux and Windows).
+- **Python 3.12 or newer** (CI tests Python 3.12, 3.13, and 3.14 on Linux and Windows).
 - [uv](https://docs.astral.sh/uv/getting-started/installation/) for the recommended tool
   install; the installed CLI itself needs no network access.
 

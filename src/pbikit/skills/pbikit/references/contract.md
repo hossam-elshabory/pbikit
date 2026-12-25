@@ -1,5 +1,7 @@
 # Shared pbikit CLI contract
 
+pbikit supports Python 3.12 or newer on Linux and Windows.
+
 Read this reference when a pbikit command exits nonzero, when you need the stable error
 code catalogue or JSON field names, or when deciding the next action from an exit code.
 `pbikit --help` remains the source of truth for commands, options, and defaults.
