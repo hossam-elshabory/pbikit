@@ -1,0 +1,2 @@
+// valid: unquoted Unicode table and bracket names
+COUNTROWS(Éclair) + SUM(Éclair[Montant])

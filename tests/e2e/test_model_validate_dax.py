@@ -87,6 +87,28 @@ def test_dax_diagnostics_map_through_inline_indented_and_fenced_expressions(
     assert "dax." not in {diagnostic["id"] for diagnostic in payload["warnings"]}
 
 
+def test_unquoted_accented_table_name_validates_without_dax_errors(tmp_path: Path) -> None:
+    model = _write_model(
+        tmp_path / "UnicodeTable.SemanticModel",
+        "model UnicodeTable\n\nref table VentesÉclair\n",
+        {
+            "tables/VentesÉclair.tmdl": (
+                "table VentesÉclair\n"
+                "\tcolumn Montant\n"
+                "\t\tdataType: double\n"
+                "\n"
+                "\tmeasure Total = SUM(VentesÉclair[Montant])\n"
+            )
+        },
+    )
+    result = _invoke("--model", str(model), "--json")
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["ok"] is True
+    assert payload["data"] == {"valid": True, "error_count": 0, "warning_count": 0}
+    assert payload["warnings"] == []
+
+
 def test_dax_advisory_warning_exits_zero_and_appears_in_warnings(tmp_path: Path) -> None:
     model = _write_model(
         tmp_path / "Advisory.SemanticModel",
