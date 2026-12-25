@@ -559,7 +559,7 @@ def test_measure_update_flag_pairs_set_unset_and_clear_is_hidden(tmp_path: Path)
     assert table_file.read_text(encoding="utf-8").endswith("\tmeasure M = SUM(T[A])\n")
 
 
-def test_measure_update_rejects_unknown_clear_field_and_clear_expression(tmp_path: Path) -> None:
+def test_measure_update_rejects_unknown_clear_field(tmp_path: Path) -> None:
     model = _write_model(
         tmp_path / "M.SemanticModel",
         (
@@ -589,7 +589,21 @@ def test_measure_update_rejects_unknown_clear_field_and_clear_expression(tmp_pat
     assert json.loads(invalid.stdout)["error"]["code"] == "cli.usage.invalid-value"
     assert table_file.read_bytes() == before
 
-    clear_expression = _invoke(
+
+def test_measure_update_rejects_clear_expression_without_writing(tmp_path: Path) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        (
+            "table T\n"
+            "\tcolumn A\n"
+            "\t\tdataType: int64\n"
+            "\n"
+            "\tmeasure M = SUM(T[A])\n"
+            '\t\tformatString: "0"\n'
+        ),
+    )
+    before = _snapshot(model)
+    result = _invoke(
         "update",
         "--model",
         str(model),
@@ -601,8 +615,12 @@ def test_measure_update_rejects_unknown_clear_field_and_clear_expression(tmp_pat
         "expression",
         "--json",
     )
-    assert clear_expression.exit_code == 0, clear_expression.output
-    assert table_file.read_text(encoding="utf-8").endswith('\tmeasure M\n\t\tformatString: "0"\n')
+    assert result.exit_code == 2
+    payload = json.loads(result.stdout)
+    assert payload["ok"] is False
+    assert payload["error"]["code"] == "cli.usage.invalid-value"
+    assert _snapshot(model) == before
+    assert not list(model.rglob("*.tmp"))
 
 
 def test_measure_update_expression_noop_preserves_original_form(tmp_path: Path) -> None:

@@ -396,6 +396,25 @@ def test_measure_list_filters_by_table_and_human_summarizes_expression(tmp_path:
     assert "\x1b[" not in human.stdout
 
 
+def test_measure_list_returns_canonical_table_for_empty_table_filter(tmp_path: Path) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        "table 'Ventes Éclair'\n\tcolumn A\n\t\tdataType: int64\n",
+    )
+    result = _invoke(
+        "list",
+        "--model",
+        str(model),
+        "--table",
+        "ventes éclair",
+        "--json",
+    )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["data"]["table"] == "Ventes Éclair"
+    assert payload["data"]["measures"] == []
+
+
 def test_measure_list_missing_table_fails_closed(tmp_path: Path) -> None:
     model = _write_model(
         tmp_path / "M.SemanticModel",
