@@ -801,3 +801,83 @@ def test_list_bundled_skills_fails_closed_when_skill_file_is_unparsable(
     issue = _find_issue(report.issues, path="SKILL.md")
     assert issue.skill == "pbikit"
     assert "Invalid YAML frontmatter" in issue.message
+
+
+def test_skill_file_with_invalid_utf8_is_rejected(tmp_path: Path) -> None:
+    root = tmp_path / "demo-skill"
+    root.mkdir()
+    (root / "SKILL.md").write_bytes(b"\xff\xfe")
+
+    issues = validate_skill_directory(root)
+
+    issue = _find_issue(issues, path="SKILL.md")
+    assert issue.message == "File must be valid UTF-8 text."
+    assert issue.hint == "Save SKILL.md as UTF-8 text."
+
+
+def test_external_references_path_must_be_a_directory(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(tmp_path / "demo-skill", body="# Demo\n")
+    (root / "references").write_text("not a directory\n", encoding="utf-8")
+
+    issues = validate_skill_directory(root)
+
+    issue = _find_issue(issues, path="references")
+    assert issue.message == "'references' must be a directory of Markdown files."
+    assert issue.hint is not None
+
+
+def test_reference_to_a_directory_without_trailing_slash_is_rejected(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(tmp_path / "demo-skill", body="Read [extras](extras).\n")
+    (root / "extras").mkdir()
+    (root / "extras" / "notes.md").write_text("# Notes\n", encoding="utf-8")
+
+    issues = validate_skill_directory(root)
+
+    issue = _find_issue(issues, path="SKILL.md")
+    assert "must point to a file, not a directory" in issue.message
+    assert issue.hint is not None
+
+
+def test_backslash_reference_is_rejected(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
+        tmp_path / "demo-skill",
+        body="See [notes](references\\notes.md) when needed.\n",
+    )
+
+    issues = validate_skill_directory(root)
+
+    issue = _find_issue(issues, path="SKILL.md")
+    assert "must be a relative POSIX path" in issue.message
+    assert issue.hint is not None
+
+
+def test_bundled_skill_missing_version_metadata_is_rejected(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
+        tmp_path / "demo-skill",
+        skill_md=(
+            "---\n"
+            "name: demo-skill\n"
+            'description: "Valid bundled skill description."\n'
+            "license: MIT\n"
+            f"compatibility: {COMPATIBILITY}\n"
+            "---\n"
+        ),
+    )
+
+    issues = validate_skill_directory(root, scope=_bundled_scope())
+
+    issue = _find_issue(issues, path="SKILL.md", field="metadata.pbikit.skill-version")
+    assert "must include" in issue.message
+    assert issue.hint is not None

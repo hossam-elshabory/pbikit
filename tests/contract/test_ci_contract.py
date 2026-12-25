@@ -78,6 +78,16 @@ def test_ci_quality_builds_sdist_and_wheel() -> None:
     assert "ty check" in script
 
 
+def test_ci_tests_job_gates_core_module_coverage() -> None:
+    workflow = _load_workflow("ci.yml")
+    tests = _job(workflow, "tests")
+    threshold = _coverage_threshold()
+    script = _run_script(tests)
+
+    assert "--cov=pbikit" in script
+    assert f"--cov-fail-under={threshold}" in script
+
+
 def test_ci_package_smoke_runs_built_wheel_commands_on_both_os() -> None:
     workflow = _load_workflow("ci.yml")
     package = _job(workflow, "package")
@@ -138,6 +148,7 @@ def test_release_gate_jobs_mirror_ci_checks() -> None:
 
     assert _run_script(verify_quality) == _run_script(ci_quality)
     assert _run_script(verify_tests) == _run_script(ci_tests)
+    assert "--cov-fail-under=" in _run_script(ci_tests)
     assert set(verify_tests["strategy"]["matrix"]["os"]) == set(
         ci_tests["strategy"]["matrix"]["os"]
     )
@@ -150,6 +161,20 @@ def _load_pyproject() -> dict[str, Any]:
     loaded = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert isinstance(loaded, dict)
     return loaded
+
+
+def _coverage_threshold() -> int:
+    threshold = _load_pyproject()["tool"]["coverage"]["report"]["fail_under"]
+    assert isinstance(threshold, int)
+    return threshold
+
+
+def test_contributing_documents_the_coverage_threshold() -> None:
+    threshold = _coverage_threshold()
+    contributing = (REPO_ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+
+    assert f"--cov-fail-under={threshold}" in contributing
+    assert f"{threshold}%" in contributing
 
 
 def test_release_workflow_runs_psr_and_publish_wiring() -> None:

@@ -168,3 +168,125 @@ def test_deletion_commit_removes_file_and_reports_changed_document(tmp_path: Pat
     assert result.changed_files == (DocumentId("B.tmdl"),)
     assert not removed.exists()
     assert list(tmp_path.iterdir()) == []
+
+
+def test_missing_target_directory_fails_staging_and_cleans_up_staged_files(
+    tmp_path: Path,
+) -> None:
+    first = tmp_path / "A.tmdl"
+    first.write_bytes(b"one\n")
+    missing = tmp_path / "missing" / "B.tmdl"
+    existing_change = _change(first, "ONE\n")
+    missing_change = FileChange(
+        document_id=DocumentId("missing/B.tmdl"),
+        path=missing,
+        original_hash=None,
+        new_text="created\n",
+        summary="create",
+    )
+
+    with pytest.raises(PbikitError) as excinfo:
+        commit_plan_files(_plan((existing_change, missing_change)))
+
+    assert excinfo.value.code == "io.write-failed"
+    assert first.read_bytes() == b"one\n"
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["A.tmdl"]
+
+
+def test_new_file_change_targeting_existing_file_is_rejected(tmp_path: Path) -> None:
+    existing = tmp_path / "A.tmdl"
+    existing.write_bytes(b"one\n")
+    change = FileChange(
+        document_id=DocumentId("A.tmdl"),
+        path=existing,
+        original_hash=None,
+        new_text="new\n",
+        summary="create",
+    )
+
+    with pytest.raises(PbikitError) as excinfo:
+        commit_plan_files(_plan((change,)))
+
+    assert excinfo.value.code == "io.commit-failed"
+    assert existing.read_bytes() == b"one\n"
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["A.tmdl"]
+
+
+def test_hash_mismatch_rejects_stale_change_and_leaves_file_unchanged(
+    tmp_path: Path,
+) -> None:
+    existing = tmp_path / "A.tmdl"
+    existing.write_bytes(b"one\n")
+    change = FileChange(
+        document_id=DocumentId("A.tmdl"),
+        path=existing,
+        original_hash=sha256(b"stale\n").hexdigest(),
+        new_text="new\n",
+        summary="edit",
+    )
+
+    with pytest.raises(PbikitError) as excinfo:
+        commit_plan_files(_plan((change,)))
+
+    assert excinfo.value.code == "io.commit-failed"
+    assert existing.read_bytes() == b"one\n"
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["A.tmdl"]
+
+
+def test_deletion_of_missing_file_is_rejected(tmp_path: Path) -> None:
+    missing = tmp_path / "B.tmdl"
+    change = FileChange(
+        document_id=DocumentId("B.tmdl"),
+        path=missing,
+        original_hash=sha256(b"never\n").hexdigest(),
+        new_text="",
+        summary="delete",
+        is_deletion=True,
+    )
+
+    with pytest.raises(PbikitError) as excinfo:
+        commit_plan_files(_plan((change,)))
+
+    assert excinfo.value.code == "io.commit-failed"
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_duplicate_target_paths_are_rejected_before_staging(tmp_path: Path) -> None:
+    existing = tmp_path / "A.tmdl"
+    existing.write_bytes(b"one\n")
+    change = _change(existing, "ONE\n")
+
+    with pytest.raises(PbikitError) as excinfo:
+        commit_plan_files(_plan((change, change)))
+
+    assert excinfo.value.code == "io.commit-failed"
+    assert "same file" in excinfo.value.message
+    assert existing.read_bytes() == b"one\n"
+
+
+def test_rollback_failure_is_reported_and_keeps_the_original_backup(tmp_path: Path) -> None:
+    first = tmp_path / "A.tmdl"
+    second = tmp_path / "B.tmdl"
+    first.write_bytes(b"one\n")
+    second.write_bytes(b"two\n")
+    plan = _plan((_change(first, "ONE\n"), _change(second, "TWO\n")))
+
+    calls = 0
+
+    def failing_replace(source: Path, target: Path) -> None:
+        nonlocal calls
+        calls += 1
+        if calls in {4, 5, 6}:
+            msg = "injected rename failure"
+            raise OSError(msg)
+        source.replace(target)
+
+    with pytest.raises(PbikitError) as excinfo:
+        commit_plan_files(plan, replace=failing_replace)
+
+    assert excinfo.value.code == "io.commit-failed"
+    assert "rollback also failed" in excinfo.value.message
+    assert first.read_bytes() == b"one\n"
+    backups = sorted(path for path in tmp_path.iterdir() if path.name.endswith(".bak"))
+    assert len(backups) == 1
+    assert backups[0].read_bytes() == b"two\n"

@@ -49,7 +49,7 @@ jobs:
       - name: Sync locked dependencies
         run: uv sync --locked --group dev
       - name: Run tests
-        run: uv run pytest -q
+        run: uv run pytest -q --cov=pbikit --cov-report=term-missing --cov-fail-under=90
 
   release:
     needs: [verify-quality, verify-tests]

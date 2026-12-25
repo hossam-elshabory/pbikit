@@ -6,7 +6,7 @@
 
 ```bash
 uv sync --locked --group dev
-uv run pytest -q
+uv run pytest -q --cov=pbikit --cov-report=term-missing --cov-fail-under=90
 uv run ruff format --check
 uv run ruff check
 uv run ty check
@@ -36,7 +36,11 @@ Install the git hooks with `uv run prek install`. Hooks are configured in
   isolate every test and never write into `tests/fixtures/`.
 - Fixtures are plain data under `tests/fixtures/`; expectations live in Python tables.
 - Use real adapters and `tmp_path` copies rather than mocks; no `pytest-mock`,
-  Hypothesis, snapshot plugins, or coverage threshold gate.
+  Hypothesis, or snapshot plugins.
+- CI enforces a 90% line-coverage threshold for the `pbikit` package with
+  `--cov=pbikit --cov-fail-under=90`. The threshold keeps the critical write and
+  validation paths covered without blocking maintenance; a lower result fails the
+  test job and blocks the release.
 - Goldens are hand-authored and reviewed with no update-on-failure tooling.
 - Keep the default suite within roughly 90 seconds on CI.
 

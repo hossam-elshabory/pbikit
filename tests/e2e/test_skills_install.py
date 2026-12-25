@@ -310,3 +310,43 @@ def test_skills_install_conflict_human_prints_error_on_stderr(
     assert result.exit_code == 1
     assert result.stdout == ""
     assert result.stderr.startswith("error[skills.install-conflict]: ")
+
+
+def test_skills_install_fails_cleanly_when_target_path_is_a_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    blocking_file = tmp_path / "skills"
+    blocking_file.write_text("not a directory\n", encoding="utf-8")
+    target = blocking_file / "nested"
+
+    result = CliRunner().invoke(
+        cli,
+        ("skills", "install", "pbikit", "--target", str(target), "--json"),
+    )
+
+    assert result.exit_code == 1
+    payload = json.loads(result.stdout)
+    assert payload["error"]["code"] == "io.write-failed"
+    assert blocking_file.read_text(encoding="utf-8") == "not a directory\n"
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["skills"]
+
+
+def test_skills_install_force_fails_when_existing_content_blocks_a_needed_directory(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    target = tmp_path / ".agents" / "skills"
+    existing = target / "pbikit"
+    existing.mkdir(parents=True)
+    (existing / "references").write_text("not a directory\n", encoding="utf-8")
+    before = _tree(target)
+
+    result = CliRunner().invoke(cli, ("skills", "install", "pbikit", "--force", "--json"))
+
+    assert result.exit_code == 1
+    payload = json.loads(result.stdout)
+    assert payload["error"]["code"] == "io.write-failed"
+    assert _tree(target) == before
