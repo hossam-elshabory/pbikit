@@ -67,7 +67,7 @@ pbikit measure add --model ./Sales.SemanticModel --table Sales \
 pbikit model validate --model ./Sales.SemanticModel --json
 ```
 
-The dry run prints a change plan (shortened here):
+The dry run prints a change plan:
 
 ```json
 {

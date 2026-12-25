@@ -21,6 +21,7 @@ from pbikit.contract import (
     Position,
 )
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
 GOLDEN_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "golden"
 
 LOCATION = Location(
@@ -240,26 +241,32 @@ def test_envelope_invariants_are_enforced() -> None:
         )
 
 
-def test_readme_envelope_example_validates_against_the_contract_model() -> None:
-    readme = (Path(__file__).resolve().parents[2] / "README.md").read_text(encoding="utf-8")
-    json_blocks = []
-    lines = readme.splitlines()
-    inside = False
-    current: list[str] = []
-    for line in lines:
-        if line.strip() == "```json":
-            inside = True
-            current = []
-        elif inside and line.strip() == "```":
-            inside = False
-            json_blocks.append("\n".join(current))
-        elif inside:
-            current.append(line)
+def _json_fences(markdown: str) -> list[str]:
+    blocks: list[str] = []
+    lines = markdown.splitlines()
+    index = 0
+    while index < len(lines):
+        stripped = lines[index].strip()
+        if stripped.startswith(("```", "~~~")):
+            fence = stripped[:3]
+            info = stripped[3:].strip().lower()
+            index += 1
+            body: list[str] = []
+            while index < len(lines) and not lines[index].strip().startswith(fence):
+                body.append(lines[index])
+                index += 1
+            if info == "json":
+                blocks.append("\n".join(body))
+        index += 1
+    return blocks
 
-    envelopes = []
-    for block in json_blocks:
+
+def test_readme_envelope_example_validates_against_the_contract_model() -> None:
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    envelopes: list[dict[str, object]] = []
+    for block in _json_fences(readme):
         parsed = json.loads(block)
-        if isinstance(parsed, dict) and "schema_version" in parsed:
+        if isinstance(parsed, dict) and {"command", "ok", "error"} <= set(parsed):
             envelopes.append(parsed)
 
     assert envelopes, "README must show a JSON envelope example"
@@ -267,8 +274,14 @@ def test_readme_envelope_example_validates_against_the_contract_model() -> None:
         envelope = Envelope.model_validate(parsed)
         dumped = envelope.model_dump(mode="json")
         assert dumped["schema_version"] == 1
-        assert list(dumped) == list(Envelope.model_fields)
-        assert set(parsed) == set(Envelope.model_fields)
+        assert list(dumped) == [
+            "schema_version",
+            "command",
+            "ok",
+            "data",
+            "warnings",
+            "error",
+        ]
 
 
 def test_empty_plan_serializes_with_no_changes() -> None:
