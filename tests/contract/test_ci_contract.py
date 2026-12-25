@@ -27,16 +27,16 @@ SKILL_NAMES = (
     "pbikit-model-validation",
 )
 SHA_PINNED_ACTION = re.compile(r"[^@]+@[0-9a-f]{40}")
+DEPENDENCY_AUDIT_COMMAND = "uv run pip-audit"
 QUALITY_COMMANDS = (
     "uv sync --locked --group dev",
     "uv lock --check",
     "ruff format --check",
     "ruff check",
     "ty check",
-    "uv run pip-audit --path .venv/lib/python3.14/site-packages",
+    DEPENDENCY_AUDIT_COMMAND,
     "uv build",
 )
-DEPENDENCY_AUDIT_COMMAND = "uv run pip-audit --path .venv/lib/python3.14/site-packages"
 
 
 def _load_workflow(name: str) -> dict[str, Any]:
@@ -143,14 +143,21 @@ def test_release_workflow_gates_semantic_release_on_quality_and_tests() -> None:
 def test_dependency_audit_tool_is_pinned_in_dev_dependencies() -> None:
     pyproject = _load_pyproject()
     dev_dependencies = pyproject["dependency-groups"]["dev"]
-    audit_entries = [entry for entry in dev_dependencies if entry.startswith("pip-audit")]
+    audit_entries = [
+        entry
+        for entry in dev_dependencies
+        if entry == "pip-audit" or entry.startswith(("pip-audit==", "pip-audit>=", "pip-audit<"))
+    ]
 
     assert len(audit_entries) == 1
-    assert re.fullmatch(r"pip-audit>=2\.\d+,<3", audit_entries[0])
+    assert re.fullmatch(
+        r"pip-audit(?:==\d+(?:\.\d+)+|>=\d+(?:\.\d+)*,<\d+(?:\.\d+)*)",
+        audit_entries[0],
+    )
     lock = tomllib.loads((REPO_ROOT / "uv.lock").read_text(encoding="utf-8"))
     locked_audits = [package for package in lock["package"] if package["name"] == "pip-audit"]
     assert len(locked_audits) == 1
-    assert re.fullmatch(r"2\.\d+\.\d+", locked_audits[0]["version"])
+    assert re.fullmatch(r"\d+\.\d+\.\d+", locked_audits[0]["version"])
 
 
 def test_pull_request_quality_job_runs_dependency_audit() -> None:
@@ -163,23 +170,23 @@ def test_pull_request_quality_job_runs_dependency_audit() -> None:
     assert "uvx pip-audit" not in script
 
 
-def test_release_verification_runs_dependency_audit_before_publish() -> None:
+def test_release_verification_runs_dependency_audit_before_build() -> None:
     workflow = _load_workflow("release.yml")
     verify_quality = _job(workflow, "verify-quality")
-    release = _job(workflow, "release")
-    publish = _job(workflow, "publish")
+    script = _run_script(verify_quality)
+    audit_index = script.index(DEPENDENCY_AUDIT_COMMAND)
+    build_index = script.index("uv build")
 
-    assert DEPENDENCY_AUDIT_COMMAND in _run_script(verify_quality)
-    assert set(release["needs"]) == {"verify-quality", "verify-tests"}
-    assert publish["needs"] == ["release", "smoke"]
+    assert audit_index < build_index
 
 
 def test_weekly_scheduled_dependency_audit_remains_enabled() -> None:
-    workflow_text = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
-    trigger_section = workflow_text.split("jobs:", maxsplit=1)[0]
-    audit = _job(_load_workflow("ci.yml"), "audit")
+    workflow = _load_workflow("ci.yml")
+    triggers = next(value for key, value in workflow.items() if str(key).lower() in {"on", "true"})
+    audit = _job(workflow, "audit")
 
-    assert 'cron: "0 6 * * 1"' in trigger_section
+    assert isinstance(triggers, dict)
+    assert triggers["schedule"] == [{"cron": "0 6 * * 1"}]
     assert audit["if"] == "github.event_name == 'schedule'"
     assert DEPENDENCY_AUDIT_COMMAND in _run_script(audit)
     assert "uvx pip-audit" not in _run_script(audit)

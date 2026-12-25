@@ -10,6 +10,7 @@ uv run pytest -q --cov=pbikit --cov-report=term-missing --cov-fail-under=90
 uv run ruff format --check
 uv run ruff check
 uv run ty check
+uv run pip-audit
 uv lock --check
 ```
 
