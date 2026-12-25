@@ -9,7 +9,7 @@ from importlib.resources import as_file, files
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal
 
-from pbikit import __version__
+from pbikit import FALLBACK_VERSION, __version__
 from pbikit.skills.frontmatter import SkillFrontmatter, parse_frontmatter
 
 if TYPE_CHECKING:
@@ -472,7 +472,7 @@ def _version_metadata_issues(
                     hint=f'Set metadata.{key} to "{package_value}" as a quoted string.',
                 )
             )
-        elif value != package_value:
+        elif package_version != FALLBACK_VERSION and value != package_value:
             issues.append(
                 ctx.issue(
                     _SKILL_FILE,

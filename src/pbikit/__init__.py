@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from importlib.metadata import PackageNotFoundError, version
 
-__all__ = ["__version__"]
+__all__ = ["FALLBACK_VERSION", "__version__"]
 
-_FALLBACK_VERSION = "0.0.0+unknown"
+FALLBACK_VERSION = "0.0.0+unknown"
 
 
 def _resolve_version() -> str:
@@ -14,7 +14,7 @@ def _resolve_version() -> str:
     try:
         return version("pbikit")
     except PackageNotFoundError:
-        return _FALLBACK_VERSION
+        return FALLBACK_VERSION
 
 
 __version__ = _resolve_version()

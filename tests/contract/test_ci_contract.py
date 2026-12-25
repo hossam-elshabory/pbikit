@@ -13,6 +13,7 @@ from typing import Any
 
 import yaml
 
+import pbikit
 from pbikit.skills import parse_frontmatter
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -464,3 +465,61 @@ def test_stamp_script_refuses_a_skill_with_missing_version_stamps(tmp_path: Path
     assert f'  pbikit.skill-version: "{_current_version()}"' in untouched.read_text(
         encoding="utf-8"
     )
+
+
+def _major_version(version: str) -> int:
+    match = re.fullmatch(r"(\d+)\.\d+\.\d+", version)
+    assert match is not None, version
+    return int(match.group(1))
+
+
+def test_release_version_agrees_with_classifier_and_release_mode() -> None:
+    pyproject = _load_pyproject()
+    project = pyproject["project"]
+    semantic_release = pyproject["tool"]["semantic_release"]
+
+    assert semantic_release["allow_zero_version"] is False
+    # With zero versions disallowed the first automated release is 1.0.0, so the
+    # package must never claim a 0.x version while the stable classifier is set.
+    assert _major_version(str(project["version"])) >= 1
+    assert "Development Status :: 5 - Production/Stable" in project["classifiers"]
+    unstable_classifiers = {
+        "Development Status :: 1 - Planning",
+        "Development Status :: 2 - Pre-Alpha",
+        "Development Status :: 3 - Alpha",
+        "Development Status :: 4 - Beta",
+    }
+    assert unstable_classifiers.isdisjoint(project["classifiers"])
+
+
+def test_python_support_metadata_agrees_with_floor_and_ci_matrix() -> None:
+    pyproject = _load_pyproject()
+    project = pyproject["project"]
+
+    assert project["requires-python"] == ">=3.14"
+    classifier_versions = {
+        match.group(1)
+        for classifier in project["classifiers"]
+        if (match := re.fullmatch(r"Programming Language :: Python :: (\d+\.\d+)", classifier))
+    }
+    tests = _job(_load_workflow("ci.yml"), "tests")
+    matrix_versions = {str(version) for version in tests["strategy"]["matrix"]["python-version"]}
+    assert classifier_versions == matrix_versions == {"3.14", "3.15"}
+    assert (REPO_ROOT / ".python-version").read_text(encoding="utf-8").strip() == "3.14"
+    assert pyproject["tool"]["ty"]["environment"]["python-version"] == "3.14"
+
+
+def test_security_policy_supports_the_released_major_version() -> None:
+    major = _major_version(_current_version())
+    security = (REPO_ROOT / "SECURITY.md").read_text(encoding="utf-8")
+
+    supported = re.search(r"^\|\s*(\d+)\.x \(latest\)\s*\|\s*Yes\s*\|$", security, re.MULTILINE)
+    assert supported is not None
+    assert int(supported.group(1)) == major
+    unsupported = re.search(r"^\|\s*<\s*(\d+)\.0\s*\|\s*No\s*\|$", security, re.MULTILINE)
+    assert unsupported is not None
+    assert int(unsupported.group(1)) == major
+
+
+def test_installed_package_version_matches_project_metadata() -> None:
+    assert pbikit.__version__ == _current_version()

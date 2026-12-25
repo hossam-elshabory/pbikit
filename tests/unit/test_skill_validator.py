@@ -543,6 +543,20 @@ def test_bundled_metadata_matching_package_version_passes(
     assert validate_skill_directory(root, scope=_bundled_scope()) == ()
 
 
+def test_bundled_metadata_ignores_version_match_when_metadata_is_unavailable(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
+        tmp_path / "demo-skill",
+        skill_md=_bundled_frontmatter("demo-skill") + "# Demo\n",
+    )
+
+    scope = bundled_skill_scope(pbikit.FALLBACK_VERSION)
+
+    assert validate_skill_directory(root, scope=scope) == ()
+
+
 def test_bundled_metadata_mismatched_package_version_is_rejected(
     tmp_path: Path,
     write_skill: Callable[..., Path],

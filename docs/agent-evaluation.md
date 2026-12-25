@@ -6,7 +6,7 @@ of the realistic fixture `tests/fixtures/models/sales/Sales.SemanticModel`; no
 files under `tests/fixtures/` are modified.
 
 - **Date:** 2026-12-23 (UTC)
-- **Package:** `pbikit 1.0.0` from the repository source tree (`uv run pbikit`)
+- **Package:** `pbikit 0.1.0` from the repository source tree (`uv run pbikit`)
 - **Platform:** Linux, Python 3.14, offline temporary copies of the Sales fixture
 
 All scenarios follow the skill workflow: locate → inspect where needed → plan with

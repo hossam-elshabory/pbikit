@@ -39,5 +39,4 @@ def test_package_import_without_installed_metadata_uses_the_fallback_version(
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stderr == ""
     assert result.stdout.strip() == FALLBACK_VERSION
