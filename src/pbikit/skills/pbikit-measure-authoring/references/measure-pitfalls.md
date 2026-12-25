@@ -1,5 +1,7 @@
 # Measure authoring pitfalls
 
+pbikit supports Python 3.12 or newer on Linux and Windows.
+
 Read this reference when a measure expression contains quoting, multiline structure, or
 DAX reference diagnostics, and before deleting a measure other measures may depend on.
 

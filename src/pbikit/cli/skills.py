@@ -195,7 +195,7 @@ def _display_supplied_path(path: Path) -> str:
     if path.is_absolute():
         try:
             return path.resolve().relative_to(Path.cwd().resolve()).as_posix()
-        except OSError, ValueError:
+        except (OSError, ValueError):
             return path.name or "."
     if path == Path():
         try:

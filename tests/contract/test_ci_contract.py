@@ -59,13 +59,13 @@ def _run_script(job: dict[str, Any]) -> str:
     return "\n".join(str(step["run"]) for step in steps if isinstance(step, dict) and "run" in step)
 
 
-def test_ci_tests_job_covers_ubuntu_windows_on_python_314_and_315() -> None:
+def test_ci_tests_job_covers_ubuntu_windows_on_python_312_313_and_314() -> None:
     workflow = _load_workflow("ci.yml")
     tests = _job(workflow, "tests")
     matrix = tests["strategy"]["matrix"]
 
     assert set(matrix["os"]) == {"ubuntu-latest", "windows-latest"}
-    assert set(matrix["python-version"]) == {"3.14", "3.15"}
+    assert set(matrix["python-version"]) == {"3.12", "3.13", "3.14"}
     assert "pytest -q" in _run_script(tests)
 
 
@@ -141,7 +141,7 @@ def test_release_workflow_gates_semantic_release_on_quality_and_tests() -> None:
     tests_script = _run_script(verify_tests)
     matrix = verify_tests["strategy"]["matrix"]
     assert set(matrix["os"]) == {"ubuntu-latest", "windows-latest"}
-    assert set(matrix["python-version"]) == {"3.14", "3.15"}
+    assert set(matrix["python-version"]) == {"3.12", "3.13", "3.14"}
     assert "uv sync --locked --group dev" in tests_script
     assert "pytest -q" in tests_script
 
@@ -315,7 +315,7 @@ def test_psr_configuration_and_skill_version_stamps_match_locked_contract() -> N
     semantic_release = pyproject["tool"]["semantic_release"]
 
     assert re.fullmatch(r"\d+\.\d+\.\d+", version)
-    assert project["requires-python"] == ">=3.14"
+    assert project["requires-python"] == ">=3.12"
     assert project["license"] == "MIT"
     assert project["scripts"] == {"pbikit": "pbikit.cli:main"}
     assert "Development Status :: 5 - Production/Stable" in project["classifiers"]
@@ -367,6 +367,7 @@ def test_required_docs_and_adrs_are_complete_against_the_spec() -> None:
         "LICENSE",
         "docs/adr/0001-lossless-tmdl-document-edits.md",
         "docs/adr/0002-two-narrow-ports-and-tmdl-local-store.md",
+        "docs/adr/0003-python-312-support-floor.md",
         "docs/agent-evaluation.md",
         "docs/release-notes.md",
         "docs/migration.md",
@@ -426,9 +427,30 @@ def test_required_docs_and_adrs_are_complete_against_the_spec() -> None:
 def test_readme_states_supported_python_range_and_first_release_version() -> None:
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
 
-    assert "Python 3.14 or newer" in readme
+    assert "Python 3.12 or newer" in readme
     assert "1.0.0" in readme
     assert "first public release" in readme
+
+
+def test_python_312_floor_is_documented_in_docs_adr_and_bundled_skills() -> None:
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    contributing = (REPO_ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+    release_notes = (DOCS / "release-notes.md").read_text(encoding="utf-8")
+    adr = (DOCS / "adr" / "0003-python-312-support-floor.md").read_text(encoding="utf-8")
+
+    assert "Python 3.12 or newer" in readme
+    assert "Python 3.12" in contributing
+    assert "Python 3.12 or newer" in release_notes
+    assert "Python 3.12" in adr
+    for name in SKILL_NAMES:
+        skill_text = (REPO_ROOT / "src" / "pbikit" / "skills" / name / "SKILL.md").read_text(
+            encoding="utf-8"
+        )
+        references = sorted((REPO_ROOT / "src" / "pbikit" / "skills" / name).rglob("*.md"))
+        combined = (
+            skill_text + "\n" + "\n".join(path.read_text(encoding="utf-8") for path in references)
+        )
+        assert "Python 3.12" in combined, name
 
 
 def test_release_notes_document_policy_exceptions_and_commit_guarantee() -> None:
@@ -656,7 +678,7 @@ def test_python_support_metadata_agrees_with_floor_and_ci_matrix() -> None:
     pyproject = _load_pyproject()
     project = pyproject["project"]
 
-    assert project["requires-python"] == ">=3.14"
+    assert project["requires-python"] == ">=3.12"
     classifier_versions = {
         match.group(1)
         for classifier in project["classifiers"]
@@ -664,9 +686,10 @@ def test_python_support_metadata_agrees_with_floor_and_ci_matrix() -> None:
     }
     tests = _job(_load_workflow("ci.yml"), "tests")
     matrix_versions = {str(version) for version in tests["strategy"]["matrix"]["python-version"]}
-    assert classifier_versions == matrix_versions == {"3.14", "3.15"}
-    assert (REPO_ROOT / ".python-version").read_text(encoding="utf-8").strip() == "3.14"
-    assert pyproject["tool"]["ty"]["environment"]["python-version"] == "3.14"
+    assert classifier_versions == matrix_versions == {"3.12", "3.13", "3.14"}
+    assert pyproject["tool"]["ruff"]["target-version"] == "py312"
+    assert (REPO_ROOT / ".python-version").read_text(encoding="utf-8").strip() == "3.12"
+    assert pyproject["tool"]["ty"]["environment"]["python-version"] == "3.12"
 
 
 def test_security_policy_supports_the_released_major_version() -> None:

@@ -127,11 +127,11 @@ def _invoke(ctx: Context, call: Callable[[], object]) -> object:
         if exc.command_path is None:
             exc.command_path = command_path
         raise
-    except _InternalFailureError, _UserInterruptError:
+    except (_InternalFailureError, _UserInterruptError):
         raise
     except (click.Abort, KeyboardInterrupt) as exc:
         raise _UserInterruptError(command_path) from exc
-    except click.exceptions.ClickException, click.exceptions.Exit:
+    except (click.exceptions.ClickException, click.exceptions.Exit):
         raise
     except Exception as exc:
         raise _InternalFailureError(command_path) from exc

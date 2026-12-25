@@ -1,5 +1,7 @@
 # TMDL editing notes
 
+pbikit supports Python 3.12 or newer on Linux and Windows.
+
 Read this reference when a model has partial declarations, legacy spellings, unusual
 object names, safe-filename concerns, or a table/column/relationship edit that touches
 `model.tmdl` refs or shared objects.

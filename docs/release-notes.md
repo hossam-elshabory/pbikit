@@ -9,10 +9,10 @@ bundled Agent Skills.
 
 ### Supported Python range
 
-`pbikit` supports **Python 3.14 or newer**. CI tests the supported range on Linux and
-Windows with Python 3.14 and Python 3.15. The package metadata (`requires-python =
-">=3.14"`) and the CI matrix are the source of truth for this floor; lowering it requires
-an explicit product decision.
+`pbikit` supports **Python 3.12 or newer**. CI tests the supported range on Linux and
+Windows with Python 3.12, Python 3.13, and Python 3.14. The package metadata
+(`requires-python = ">=3.12"`), classifiers, and CI matrix are the source of truth for
+this floor; lowering it requires an explicit product decision recorded in an ADR.
 
 ### Scope and compatibility
 

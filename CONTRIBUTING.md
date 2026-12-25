@@ -2,7 +2,7 @@
 
 ## Development setup
 
-`pbikit` targets Python 3.14+ and uses `uv` for environment and dependency management.
+`pbikit` targets Python 3.12+ and uses `uv` for environment and dependency management.
 
 ```bash
 uv sync --locked --group dev
@@ -59,7 +59,7 @@ those stamps and its contract tests cover it.
 
 Every push to `main` runs the release workflow automatically: `verify-quality` runs
 the locked sync, lint, format, type, dependency audit, and build checks, and `verify-tests` runs the
-Ubuntu/Windows Python 3.14 and 3.15 test matrix. Only after both pass does the
+Ubuntu/Windows Python 3.12, 3.13, and 3.14 test matrix. Only after both pass does the
 `release` job run PSR to create the version commit, `vX.Y.Z` tag, changelog entry,
 and GitHub Release; `smoke` then installs the built wheel in clean environments on
 Ubuntu and Windows, and `publish` uploads to PyPI through OIDC Trusted Publishing in

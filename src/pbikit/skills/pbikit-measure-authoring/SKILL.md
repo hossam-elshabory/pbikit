@@ -12,6 +12,7 @@ metadata:
 
 Use this skill to add, update, delete, or list measures in a local pbikit semantic
 model. Follow the shared locate → inspect → plan → apply → validate workflow.
+pbikit requires Python 3.12 or newer.
 
 ## Workflow
 

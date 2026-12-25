@@ -12,6 +12,7 @@ metadata:
 
 Use this skill to run validation, separate hard errors from advisory warnings, remediate
 diagnostics in source order, and confirm a clean result.
+pbikit requires Python 3.12 or newer.
 
 ## Workflow
 
