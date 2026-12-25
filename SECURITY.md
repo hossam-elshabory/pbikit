@@ -7,7 +7,7 @@ Security fixes are provided for the latest released minor line of `pbikit`.
 | Version | Supported |
 | --- | --- |
 | 1.x (latest) | Yes |
-| < 1.0 (including unreleased 0.1.0) | No |
+| < 1.0 | No |
 
 ## Reporting a vulnerability
 

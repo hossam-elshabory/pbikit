@@ -4,8 +4,8 @@ description: "Author a local Power BI TMDL semantic model with the pbikit CLI: l
 license: MIT
 compatibility: Requires the pbikit CLI on PATH; operates offline on local TMDL semantic models.
 metadata:
-  pbikit.skill-version: "0.1.0"
-  pbikit.min-cli-version: "0.1.0"
+  pbikit.skill-version: "1.0.0"
+  pbikit.min-cli-version: "1.0.0"
 ---
 
 # Authoring a pbikit semantic model

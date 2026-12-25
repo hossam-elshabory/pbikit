@@ -4,8 +4,8 @@ description: "Validate a pbikit semantic model, interpret TMDL and DAX diagnosti
 license: MIT
 compatibility: Requires the pbikit CLI on PATH; operates offline on local TMDL semantic models.
 metadata:
-  pbikit.skill-version: "0.1.0"
-  pbikit.min-cli-version: "0.1.0"
+  pbikit.skill-version: "1.0.0"
+  pbikit.min-cli-version: "1.0.0"
 ---
 
 # Model validation
