@@ -113,7 +113,7 @@ commit_parser = "conventional"
 tag_format = "v{version}"
 allow_zero_version = false
 version_toml = ["pyproject.toml:project.version"]
-build_command = 'uv lock --upgrade-package "$PACKAGE_NAME" && uv run --no-project python tools/stamp_skill_versions.py && git add uv.lock src/pbikit/skills && uv build'
+build_command = 'python -m pip install uv && uv lock --upgrade-package "$PACKAGE_NAME" && uv run --no-project python tools/stamp_skill_versions.py && git add uv.lock src/pbikit/skills && uv build'
 
 [tool.semantic_release.commit_parser_options]
 parse_squash_commits = true

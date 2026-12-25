@@ -107,15 +107,24 @@ def test_ci_package_smoke_runs_built_wheel_commands_on_both_os() -> None:
     assert 'payload["ok"] is True' in script
 
 
-def test_release_workflow_smokes_built_wheel_on_both_os() -> None:
+def test_release_workflow_smokes_built_wheel_before_release_on_both_os() -> None:
     workflow = _load_workflow("release.yml")
     release = _job(workflow, "release")
     smoke = _job(workflow, "smoke")
+    verify_quality = _job(workflow, "verify-quality")
 
-    assert "if" not in release
-    assert smoke["needs"] == "release"
-    assert smoke["if"] == "needs.release.outputs.released == 'true'"
+    assert smoke["needs"] == "verify-quality"
+    assert "if" not in smoke
     assert set(smoke["strategy"]["matrix"]["os"]) == {"ubuntu-latest", "windows-latest"}
+    assert any(
+        str(step.get("uses", "")).startswith("actions/upload-artifact@")
+        for step in verify_quality["steps"]
+    )
+    assert any(
+        str(step.get("uses", "")).startswith("actions/download-artifact@")
+        for step in smoke["steps"]
+    )
+    assert "smoke" in release["needs"]
     script = _run_script(smoke)
     assert "dist/*.whl" in script
     assert "--version" in script
@@ -132,7 +141,7 @@ def test_release_workflow_gates_semantic_release_on_quality_and_tests() -> None:
     verify_quality = _job(workflow, "verify-quality")
     verify_tests = _job(workflow, "verify-tests")
 
-    assert set(release["needs"]) == {"verify-quality", "verify-tests"}
+    assert set(release["needs"]) == {"verify-quality", "verify-tests", "smoke"}
 
     quality_script = _run_script(verify_quality)
     for command in QUALITY_COMMANDS:
@@ -240,12 +249,15 @@ def test_release_workflow_runs_psr_and_publish_wiring() -> None:
     workflow = _load_workflow("release.yml")
     release = _job(workflow, "release")
     smoke = _job(workflow, "smoke")
+    testpypi = _job(workflow, "testpypi")
     publish = _job(workflow, "publish")
 
     assert "if" not in release
-    assert smoke["needs"] == "release"
-    assert smoke["if"] == "needs.release.outputs.released == 'true'"
-    assert publish["needs"] == ["release", "smoke"]
+    assert smoke["needs"] == "verify-quality"
+    assert "if" not in smoke
+    assert testpypi["needs"] == ["release", "smoke"]
+    assert testpypi["if"] == "needs.release.outputs.released == 'true'"
+    assert publish["needs"] == ["release", "smoke", "testpypi"]
     assert publish["if"] == "needs.release.outputs.released == 'true'"
     assert workflow["concurrency"]["cancel-in-progress"] is False
 
@@ -288,6 +300,27 @@ def test_release_workflow_runs_psr_smokes_and_publishes_via_oidc() -> None:
     assert psr_inputs["git_committer_name"] == "github-actions"
     assert psr_inputs["git_committer_email"] == "actions@users.noreply.github.com"
     assert "git reset --hard" in _run_script(release)
+
+    testpypi = _job(workflow, "testpypi")
+    assert testpypi["environment"]["name"] == "testpypi"
+    assert testpypi["permissions"]["id-token"] == "write"
+    assert testpypi["permissions"]["contents"] == "read"
+    testpypi_steps = testpypi["steps"]
+    testpypi_publish_steps = [
+        step
+        for step in testpypi_steps
+        if str(step.get("uses", "")).startswith("pypa/gh-action-pypi-publish@")
+    ]
+    assert len(testpypi_publish_steps) == 1
+    testpypi_publish_inputs = testpypi_publish_steps[0]["with"]
+    assert testpypi_publish_inputs["packages-dir"] == "dist/"
+    assert testpypi_publish_inputs["repository-url"] == "https://test.pypi.org/legacy/"
+    assert "password" not in testpypi_publish_inputs
+    assert "token" not in testpypi_publish_inputs
+    testpypi_script = _run_script(testpypi)
+    assert "--index-url https://test.pypi.org/simple/" in testpypi_script
+    assert "--extra-index-url https://pypi.org/simple" in testpypi_script
+    assert '"$pbikit" --version' in testpypi_script
 
     assert publish["environment"]["name"] == "pypi"
     assert publish["permissions"]["id-token"] == "write"
@@ -334,6 +367,7 @@ def test_psr_configuration_and_skill_version_stamps_match_locked_contract() -> N
     assert semantic_release["version_toml"] == ["pyproject.toml:project.version"]
     assert "version_variables" not in semantic_release
     assert semantic_release["build_command"] == (
+        "python -m pip install uv && "
         'uv lock --upgrade-package "$PACKAGE_NAME" && '
         "uv run --no-project python tools/stamp_skill_versions.py && "
         "git add uv.lock src/pbikit/skills && uv build"

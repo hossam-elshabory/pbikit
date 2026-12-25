@@ -59,11 +59,14 @@ those stamps and its contract tests cover it.
 
 Every push to `main` runs the release workflow automatically: `verify-quality` runs
 the locked sync, lint, format, type, dependency audit, and build checks, and `verify-tests` runs the
-Ubuntu/Windows Python 3.12, 3.13, and 3.14 test matrix. Only after both pass does the
-`release` job run PSR to create the version commit, `vX.Y.Z` tag, changelog entry,
-and GitHub Release; `smoke` then installs the built wheel in clean environments on
-Ubuntu and Windows, and `publish` uploads to PyPI through OIDC Trusted Publishing in
-the `pypi` environment (no tokens) and to the GitHub Release. No repository variable is required — the
+Ubuntu/Windows Python 3.12, 3.13, and 3.14 test matrix. The pre-release `smoke` job
+installs the built wheel in clean environments on Ubuntu and Windows before the
+`release` job runs PSR to create the version commit, `vX.Y.Z` tag, changelog entry,
+and GitHub Release. `testpypi` publishes the same distributions to TestPyPI through
+OIDC Trusted Publishing in the `testpypi` environment, then installs and verifies
+the console script in a clean environment. Only after that gate passes does
+`publish` upload to PyPI through OIDC Trusted Publishing in the `pypi` environment
+(no tokens) and to the GitHub Release. No repository variable is required — the
 release runs on every push to `main`, so keep commits and PR titles on the
 Conventional Commits format and never merge a non-conventional change to `main`
 just to silence a release.
