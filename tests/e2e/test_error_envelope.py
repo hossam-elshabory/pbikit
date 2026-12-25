@@ -128,6 +128,18 @@ def _test_group() -> click.Group:
         message = "runtime detail that must not leak"
         raise RuntimeError(message)
 
+    @root.command(name="interrupt", cls=PbikitCommand)
+    @click.option("--json", "json_output", is_flag=True, hidden=True)
+    def interrupt(**params: object) -> None:
+        del params
+        raise KeyboardInterrupt
+
+    @root.command(name="abort", cls=PbikitCommand)
+    @click.option("--json", "json_output", is_flag=True, hidden=True)
+    def abort(**params: object) -> None:
+        del params
+        raise click.Abort
+
     @root.command(name="fail", cls=PbikitCommand)
     @click.option("--json", "json_output", is_flag=True, hidden=True)
     def fail(**params: object) -> None:
@@ -223,3 +235,44 @@ def test_exit_mapping_covers_success_validation_usage_and_internal() -> None:
     assert CliRunner().invoke(_test_group(), ("fail",)).exit_code == 1
     assert CliRunner().invoke(cli, ("nope",)).exit_code == 2
     assert CliRunner().invoke(_test_group(), ("crash",)).exit_code == 3
+
+
+@pytest.mark.parametrize("command", ["interrupt", "abort"])
+def test_user_interrupt_human_mode_prints_short_cancellation_and_exits_2(command: str) -> None:
+    result = CliRunner().invoke(_test_group(), ("--log-level", "debug", command))
+
+    assert result.exit_code == 2
+    assert result.stdout == ""
+    assert result.stderr.splitlines()[-1] == (
+        "error[cli.usage.interrupted]: Command cancelled by the user."
+    )
+    assert "internal_unexpected_error" not in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("command", ["interrupt", "abort"])
+def test_user_interrupt_json_mode_emits_one_envelope_and_exits_2(command: str) -> None:
+    result = CliRunner().invoke(_test_group(), ("--log-level", "debug", command, "--json"))
+
+    assert result.exit_code == 2
+    assert "internal_unexpected_error" not in result.stderr
+    assert "Traceback" not in result.stderr
+    payload = json.loads(result.stdout)
+    assert set(payload) == ENVELOPE_KEYS
+    assert payload["schema_version"] == 1
+    assert payload["command"] == command
+    assert payload["ok"] is False
+    assert payload["data"] is None
+    assert payload["warnings"] == []
+    assert payload["error"] == {
+        "code": "cli.usage.interrupted",
+        "message": "Command cancelled by the user.",
+        "hint": None,
+        "details": None,
+        "location": None,
+        "diagnostics": None,
+    }
+    assert "internal_unexpected_error" not in result.stdout
+    assert "Traceback" not in result.stdout
+    assert "internal_unexpected_error" not in result.stderr
+    assert "Traceback" not in result.stderr

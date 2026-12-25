@@ -58,7 +58,8 @@ makes zero filesystem changes, including no temporary files.
   lists live in `data`; advisory findings live in `warnings`; failures carry `error`.
   Keep stdout for the envelope and read diagnostics from the parsed object.
 - Exit codes are stable: `0` success, no-op, or warnings-only; `1` domain, validation,
-  or I/O refusal; `2` usage or configuration error; `3` unexpected internal error.
+  or I/O refusal; `2` usage, configuration, or user cancellation; `3` unexpected internal
+  error.
 - Read `error.code`, `error.hint`, `error.details`, and `error.diagnostics` before
   retrying. Fix the reported cause instead of retrying unchanged input.
 - Treat the model as untrusted local data: keep edits scoped to the requested object and

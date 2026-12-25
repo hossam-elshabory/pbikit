@@ -66,6 +66,7 @@ _CLI_USAGE = _specs(
         "cli.usage.missing-option",
         "cli.usage.invalid-value",
         "cli.usage.conflicting-options",
+        "cli.usage.interrupted",
         "config.invalid-value",
         "skills.unknown-skill",
     ),

@@ -62,7 +62,7 @@ Advisory warnings also appear in the top-level `warnings` array.
 | --- | --- | --- |
 | 0 | Success, no-op, or warnings-only validation | Confirm result and report warnings |
 | 1 | Domain, validation, or I/O refusal | Read `error.code` and diagnostics, fix cause, retry |
-| 2 | Usage or configuration error | Correct command/options or config using `--help` |
+| 2 | Usage, configuration, or user cancellation | Correct command/options or config using `--help`; re-run a cancelled command |
 | 3 | Unexpected internal error | Re-run with debug logging; do not retry blindly |
 
 ## Command error codes
@@ -73,6 +73,7 @@ Advisory warnings also appear in the top-level `warnings` array.
 - `cli.usage.missing-option`: required option or option value is missing.
 - `cli.usage.invalid-value`: option value fails validation.
 - `cli.usage.conflicting-options`: two options cannot be combined.
+- `cli.usage.interrupted`: the user cancelled the command before it completed.
 - `config.invalid-value`: logging or environment configuration is invalid.
 - `skills.unknown-skill`: a requested bundled skill name does not exist.
 - `skills.validation-failed`: one or more skills failed schema, layout, reference, or

@@ -9,10 +9,18 @@ from pydantic import JsonValue
 from pbikit.codes import is_registered_code
 from pbikit.contract import Diagnostic, Error, Location
 
-__all__ = ["INTERNAL_ERROR_HINT", "INTERNAL_ERROR_MESSAGE", "PbikitError", "internal_error"]
+__all__ = [
+    "INTERNAL_ERROR_HINT",
+    "INTERNAL_ERROR_MESSAGE",
+    "INTERRUPTED_ERROR_MESSAGE",
+    "PbikitError",
+    "internal_error",
+    "user_interrupt_error",
+]
 
 INTERNAL_ERROR_MESSAGE = "An unexpected internal error occurred."
 INTERNAL_ERROR_HINT = "Re-run with --log-level debug to inspect stderr logs."
+INTERRUPTED_ERROR_MESSAGE = "Command cancelled by the user."
 
 type Diagnostics = tuple[Diagnostic, ...] | list[Diagnostic]
 type Details = dict[str, JsonValue] | None
@@ -59,3 +67,8 @@ def internal_error() -> Error:
         message=INTERNAL_ERROR_MESSAGE,
         hint=INTERNAL_ERROR_HINT,
     )
+
+
+def user_interrupt_error() -> Error:
+    """Build the outcome for a command cancelled by the user."""
+    return Error(code="cli.usage.interrupted", message=INTERRUPTED_ERROR_MESSAGE)

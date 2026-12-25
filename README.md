@@ -148,7 +148,7 @@ command lists its flags.
 |---|---|
 | `0` | Success, no-op, or warnings only |
 | `1` | Domain, validation, or I/O refusal |
-| `2` | Usage or configuration error |
+| `2` | Usage, configuration, or user cancellation |
 | `3` | Internal error |
 
 Logs go to stderr, so stdout stays reserved for results. `--log-level` and `--log-json`

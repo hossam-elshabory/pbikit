@@ -27,7 +27,7 @@ from pbikit.cli.render import (
 from pbikit.codes import exit_code_for
 from pbikit.contract import Diagnostic as ContractDiagnostic
 from pbikit.contract import Error
-from pbikit.errors import PbikitError, internal_error
+from pbikit.errors import PbikitError, internal_error, user_interrupt_error
 from pbikit.logging import get_logger
 
 if TYPE_CHECKING:
@@ -47,6 +47,14 @@ class _InternalFailureError(Exception):
 
     def __init__(self, command_path: str | None) -> None:
         super().__init__(_INTERNAL_FAILURE_MESSAGE)
+        self.command_path = command_path
+
+
+class _UserInterruptError(Exception):
+    """Wrap a user cancellation with its canonical command path."""
+
+    def __init__(self, command_path: str | None) -> None:
+        super().__init__("user interrupt")
         self.command_path = command_path
 
 
@@ -118,9 +126,11 @@ def _invoke(ctx: Context, call: Callable[[], object]) -> object:
         if exc.command_path is None:
             exc.command_path = command_path
         raise
-    except _InternalFailureError:
+    except _InternalFailureError, _UserInterruptError:
         raise
-    except click.exceptions.ClickException, click.exceptions.Exit, click.Abort:
+    except (click.Abort, KeyboardInterrupt) as exc:
+        raise _UserInterruptError(command_path) from exc
+    except click.exceptions.ClickException, click.exceptions.Exit:
         raise
     except Exception as exc:
         raise _InternalFailureError(command_path) from exc
@@ -190,15 +200,18 @@ def _main(invocation: _MainInvocation) -> object:
     raw_args = list(sys.argv[1:] if invocation.args is None else invocation.args)
     json_mode = _argv_requests_json(raw_args)
     try:
-        result = click.Command.main(
-            invocation.command,
-            args=invocation.args,
-            prog_name=invocation.prog_name,
-            complete_var=invocation.complete_var,
-            standalone_mode=False,
-            windows_expand_args=invocation.windows_expand_args,
-            **invocation.extra,
-        )
+        try:
+            result = click.Command.main(
+                invocation.command,
+                args=invocation.args,
+                prog_name=invocation.prog_name,
+                complete_var=invocation.complete_var,
+                standalone_mode=False,
+                windows_expand_args=invocation.windows_expand_args,
+                **invocation.extra,
+            )
+        except (click.Abort, KeyboardInterrupt) as exc:
+            raise _UserInterruptError(None) from exc
     except UsageError as exc:
         code = _classify_usage_error(exc)
         command_path = canonical_command_path(exc.ctx)
@@ -224,20 +237,19 @@ def _main(invocation: _MainInvocation) -> object:
             standalone_mode=invocation.standalone_mode,
             warnings=tuple(exc.warnings),
         )
+    except _UserInterruptError as exc:
+        return _emit_failure(
+            user_interrupt_error(),
+            exc.command_path,
+            json_mode=json_mode,
+            exit_code=exit_code_for("cli.usage.interrupted"),
+            standalone_mode=invocation.standalone_mode,
+        )
     except _InternalFailureError as exc:
         _log_internal_failure(exc.__cause__)
         return _emit_failure(
             internal_error(),
             exc.command_path,
-            json_mode=json_mode,
-            exit_code=exit_code_for("internal.unexpected-error"),
-            standalone_mode=invocation.standalone_mode,
-        )
-    except click.exceptions.ClickException as exc:
-        _log_internal_failure(exc)
-        return _emit_failure(
-            internal_error(),
-            None,
             json_mode=json_mode,
             exit_code=exit_code_for("internal.unexpected-error"),
             standalone_mode=invocation.standalone_mode,
