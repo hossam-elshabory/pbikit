@@ -471,6 +471,7 @@ def test_psr_configuration_and_skill_version_stamps_match_locked_contract() -> N
     assert semantic_release["version_toml"] == ["pyproject.toml:project.version"]
     assert "version_variables" not in semantic_release
     assert semantic_release["build_command"] == (
+        "python -m pip install uv && "
         'uv lock --upgrade-package "$PACKAGE_NAME" && '
         "uv run --no-project python tools/stamp_skill_versions.py && "
         "git add uv.lock src/pbikit/skills && uv build"
