@@ -54,7 +54,7 @@ dev = [
     "types-PyYAML>=6.0",
     "prek>=0.6,<1",
     "pip-audit>=2.9,<3",
-    "twine>=6.2,<7",
+    "twine>=6.2,<8",
 ]
 
 [tool.ruff]
