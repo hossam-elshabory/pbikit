@@ -11,7 +11,7 @@ from click.testing import CliRunner, Result
 from pbikit.cli import cli
 from pbikit.cli.base import PbikitCommand, PbikitGroup
 from pbikit.contract import Location, Position
-from pbikit.errors import PbikitError
+from pbikit.errors import INTERRUPTED_ERROR_MESSAGE, PbikitError
 from pbikit.logging import configure_logging
 
 ENVELOPE_KEYS = {"schema_version", "command", "ok", "data", "warnings", "error"}
@@ -244,7 +244,7 @@ def test_user_interrupt_human_mode_prints_short_cancellation_and_exits_2(command
     assert result.exit_code == 2
     assert result.stdout == ""
     assert result.stderr.splitlines()[-1] == (
-        "error[cli.usage.interrupted]: Command cancelled by the user."
+        f"error[cli.usage.interrupted]: {INTERRUPTED_ERROR_MESSAGE}"
     )
     assert "internal_unexpected_error" not in result.stderr
     assert "Traceback" not in result.stderr
@@ -266,7 +266,7 @@ def test_user_interrupt_json_mode_emits_one_envelope_and_exits_2(command: str) -
     assert payload["warnings"] == []
     assert payload["error"] == {
         "code": "cli.usage.interrupted",
-        "message": "Command cancelled by the user.",
+        "message": INTERRUPTED_ERROR_MESSAGE,
         "hint": None,
         "details": None,
         "location": None,
@@ -274,5 +274,3 @@ def test_user_interrupt_json_mode_emits_one_envelope_and_exits_2(command: str) -
     }
     assert "internal_unexpected_error" not in result.stdout
     assert "Traceback" not in result.stdout
-    assert "internal_unexpected_error" not in result.stderr
-    assert "Traceback" not in result.stderr

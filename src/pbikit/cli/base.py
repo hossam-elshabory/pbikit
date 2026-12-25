@@ -39,6 +39,7 @@ __all__ = ["PbikitCommand", "PbikitGroup", "canonical_command_path", "json_reque
 
 _JSON_META_KEY = "pbikit.json_requested"
 _INTERNAL_FAILURE_MESSAGE = "internal failure"
+_USER_INTERRUPT_MESSAGE = "user interrupt"
 _logger = get_logger("pbikit.cli")
 
 
@@ -54,7 +55,7 @@ class _UserInterruptError(Exception):
     """Wrap a user cancellation with its canonical command path."""
 
     def __init__(self, command_path: str | None) -> None:
-        super().__init__("user interrupt")
+        super().__init__(_USER_INTERRUPT_MESSAGE)
         self.command_path = command_path
 
 

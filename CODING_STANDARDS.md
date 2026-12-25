@@ -94,7 +94,7 @@ Tooling enforces formatting, import order, most lint rules, and type checking. R
 - Use POSIX model-relative `DocumentId` paths in JSON locations. Never emit absolute paths, tracebacks, raw internal exceptions, or secrets in JSON or logs.
 - Keep human output on the right stream: results, tables, and plan summaries on stdout; errors as `error[CODE]: message` and warnings as `warning[ID]: message` on stderr, with hints and locations when available.
 - Keep `--help` human-readable on root and every command, even when `--json` appears in argv. Print root help to stdout and exit 2 when no subcommand is given.
-- Map exits consistently: 0 success/no-op/warnings-only; 1 domain/validation/IO refusal; 2 usage/config; 3 internal.
+- Map exits consistently: 0 success/no-op/warnings-only; 1 domain/validation/IO refusal; 2 usage/config/user cancellation; 3 internal.
 - Keep mutating commands promptless and apply-by-default; `--dry-run` previews the exact plan. Do not add `--yes`/`--confirm` or interactive prompts.
 - Log only to stderr through structlog over stdlib logging. Redact or omit environment values, credentials/tokens, full TMDL text, and raw DAX expressions.
 - Render colors and progress only on a TTY. Keep deterministic output stable across platforms and repeated runs.

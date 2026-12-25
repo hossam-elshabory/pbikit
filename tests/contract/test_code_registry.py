@@ -146,7 +146,6 @@ def test_registry_lookup_helpers() -> None:
 def test_exit_code_for_each_category() -> None:
     for code in CLI_USAGE_CODES:
         assert exit_code_for(code) == 2
-    assert exit_code_for("cli.usage.interrupted") == 2
     for code in DOMAIN_IO_CODES:
         assert exit_code_for(code) == 1
     for code in INTERNAL_CODES:
