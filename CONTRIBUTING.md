@@ -57,7 +57,7 @@ in all four `SKILL.md` files before staging `uv.lock` and the skill files. PSR's
 those stamps and its contract tests cover it.
 
 Every push to `main` runs the release workflow automatically: `verify-quality` runs
-the locked sync, lint, format, type, and build checks, and `verify-tests` runs the
+the locked sync, lint, format, type, dependency audit, and build checks, and `verify-tests` runs the
 Ubuntu/Windows Python 3.14 and 3.15 test matrix. Only after both pass does the
 `release` job run PSR to create the version commit, `vX.Y.Z` tag, changelog entry,
 and GitHub Release; `smoke` then installs the built wheel in clean environments on

@@ -56,6 +56,8 @@ jobs:
         run: uv run ruff check
       - name: Type check
         run: uv run ty check
+      - name: Audit dependencies
+        run: uv run pip-audit --path .venv/lib/python3.14/site-packages
       - name: Build sdist and wheel
         run: uv build
       - name: Upload dist
@@ -131,4 +133,4 @@ jobs:
       - name: Sync locked dependencies
         run: uv sync --locked --group dev
       - name: Audit locked environment
-        run: uvx pip-audit --path .venv/lib/python3.14/site-packages
+        run: uv run pip-audit --path .venv/lib/python3.14/site-packages
