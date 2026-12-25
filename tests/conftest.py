@@ -9,6 +9,7 @@ import pytest
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
+    from types import ModuleType
 
 LOCKED_DESCRIPTIONS = {
     "pbikit": (
@@ -70,3 +71,15 @@ def locked_descriptions() -> dict[str, str]:
 def write_skill() -> Callable[..., Path]:
     """Return the shared skill-directory writer helper."""
     return _write_skill
+
+
+@pytest.fixture
+def use_bundled_root(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Callable[[ModuleType, Path], None]:
+    """Point a skills module's bundled resource lookup at a temporary root."""
+
+    def configure(module: ModuleType, root: Path) -> None:
+        monkeypatch.setattr(module, "files", lambda _package: root)
+
+    return configure

@@ -38,3 +38,16 @@ def test_ascii_identifier_boundaries_and_keywords_are_unchanged() -> None:
         (DaxTokenKind.KEYWORD, "RETURN"),
         (DaxTokenKind.IDENTIFIER, "Sales"),
     ]
+
+
+def test_unquoted_identifiers_accept_combining_marks_for_nfd_names() -> None:
+    tokens, error = lex("E\u0301clair[Montant]")
+
+    assert error is None
+    significant = [
+        (token.kind, token.raw) for token in tokens if token.kind is not DaxTokenKind.WHITESPACE
+    ]
+    assert significant == [
+        (DaxTokenKind.IDENTIFIER, "E\u0301clair"),
+        (DaxTokenKind.BRACKET, "[Montant]"),
+    ]

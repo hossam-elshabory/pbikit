@@ -105,6 +105,12 @@ def validate_measure_update_request(request: MeasureUpdateRequest) -> tuple[str,
             message="Table and measure names must not be empty.",
             hint="Provide non-empty values for --table and --name.",
         )
+    if "expression" in request.clear:
+        raise PbikitError(
+            code="cli.usage.invalid-value",
+            message="A measure must keep an expression; --clear expression is not allowed.",
+            hint="Use --expression or --expression-file to replace the expression instead.",
+        )
     clear_fields = normalize_clear_fields(request.clear)
     conflicts: list[str] = []
     if "format-string" in clear_fields and request.format_string is not None:

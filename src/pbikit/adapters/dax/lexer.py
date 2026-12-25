@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import unicodedata
 from dataclasses import dataclass
 
 from pbikit.domain.dax import DaxTokenKind
@@ -135,7 +136,9 @@ def _is_identifier_start(char: str) -> bool:
 
 
 def _is_identifier_continue(char: str) -> bool:
-    return _is_identifier_start(char) or char in _DIGITS
+    return (
+        _is_identifier_start(char) or char in _DIGITS or unicodedata.category(char).startswith("M")
+    )
 
 
 def _scan_operator_or_punctuation(text: str, index: int) -> LexedToken | LexError | None:

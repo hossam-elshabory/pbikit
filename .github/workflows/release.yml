@@ -36,39 +36,12 @@ jobs:
         run: uv build
       - name: Check distribution metadata
         run: uv run twine check dist/*
-      - name: Validate wheel contents
-        run: |
-          set -euo pipefail
-          uv run python - <<'PY'
-          from pathlib import Path
-          import zipfile
-
-          wheels = sorted(Path("dist").glob("*.whl"))
-          if len(wheels) != 1:
-              raise SystemExit(f"expected one wheel, found {len(wheels)}")
-          with zipfile.ZipFile(wheels[0]) as archive:
-              names = set(archive.namelist())
-          required = {
-              "pbikit/__init__.py",
-              "pbikit/py.typed",
-              "pbikit/skills/pbikit/SKILL.md",
-              "pbikit/skills/pbikit-measure-authoring/SKILL.md",
-              "pbikit/skills/pbikit-model-editing/SKILL.md",
-              "pbikit/skills/pbikit-model-validation/SKILL.md",
-          }
-          missing = sorted(required - names)
-          if missing:
-              raise SystemExit(f"wheel missing required files: {missing}")
-          if not any(name.endswith("/LICENSE") or name == "LICENSE" for name in names):
-              raise SystemExit("wheel missing LICENSE")
-          if not any(name.endswith(".dist-info/METADATA") for name in names):
-              raise SystemExit("wheel missing METADATA")
-          print(f"validated {wheels[0].name}: {len(names)} entries")
-          PY
+      - name: Validate distribution contents
+        run: uv run python tools/check_distribution_contents.py dist
       - name: Upload dist
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dist
+          name: dist-prerelease
           path: dist/*
 
   verify-tests:
@@ -104,7 +77,7 @@ jobs:
           enable-cache: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: dist
+          name: dist-prerelease
           path: dist
       - name: Smoke test built wheel in clean venv
         shell: bash
@@ -137,6 +110,7 @@ jobs:
       contents: write
     outputs:
       released: ${{ steps.release.outputs.released }}
+      version: ${{ steps.release.outputs.version }}
       tag: ${{ steps.release.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -190,19 +164,41 @@ jobs:
           enable-cache: true
       - name: Verify install from TestPyPI in clean venv
         shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.release.outputs.version }}
         run: |
           set -euo pipefail
+          if [ -z "$RELEASE_VERSION" ]; then
+            echo "release version output is empty" >&2
+            exit 1
+          fi
           uv venv --python 3.12 .venv-testpypi
           python_path=".venv-testpypi/bin/python"
           pbikit=".venv-testpypi/bin/pbikit"
-          uv pip install --python "$python_path" \
-            --index-url https://test.pypi.org/simple/ \
-            --extra-index-url https://pypi.org/simple \
-            pbikit
+          install_ok=0
+          for attempt in 1 2 3 4 5; do
+            if uv pip install --python "$python_path" \
+              --index-url https://test.pypi.org/simple/ \
+              --extra-index-url https://pypi.org/simple \
+              "pbikit==$RELEASE_VERSION"; then
+              install_ok=1
+              break
+            fi
+            echo "TestPyPI install attempt $attempt failed; waiting for index propagation" >&2
+            sleep $((attempt * 5))
+          done
+          if [ "$install_ok" -ne 1 ]; then
+            echo "TestPyPI install failed after retries" >&2
+            exit 1
+          fi
           reported_version=$("$pbikit" --version | tr -d '\r')
           installed_version=$("$python_path" -c 'import importlib.metadata; print(importlib.metadata.version("pbikit"))')
-          if [ "$reported_version" != "pbikit $installed_version" ]; then
-            echo "version mismatch: CLI reported '$reported_version', metadata has '$installed_version'" >&2
+          if [ "$installed_version" != "$RELEASE_VERSION" ]; then
+            echo "installed version mismatch: expected '$RELEASE_VERSION', metadata has '$installed_version'" >&2
+            exit 1
+          fi
+          if [ "$reported_version" != "pbikit $RELEASE_VERSION" ]; then
+            echo "version mismatch: CLI reported '$reported_version', expected 'pbikit $RELEASE_VERSION'" >&2
             exit 1
           fi
           "$pbikit" skills validate

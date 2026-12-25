@@ -619,6 +619,8 @@ def test_measure_update_rejects_clear_expression_without_writing(tmp_path: Path)
     payload = json.loads(result.stdout)
     assert payload["ok"] is False
     assert payload["error"]["code"] == "cli.usage.invalid-value"
+    assert "measure must keep an expression" in payload["error"]["message"]
+    assert "--expression" in payload["error"]["hint"]
     assert _snapshot(model) == before
     assert not list(model.rglob("*.tmp"))
 

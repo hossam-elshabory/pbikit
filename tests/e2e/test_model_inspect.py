@@ -13,7 +13,7 @@ from click.testing import CliRunner, Result
 from pbikit.cli import cli
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 MODEL_DIR = FIXTURES / "models" / "sales" / "Sales.SemanticModel"
@@ -571,7 +571,7 @@ def test_cwd_discovery_skips_unreadable_directories(
     unreadable.mkdir()
     original_iterdir = Path.iterdir
 
-    def deny_iterdir(self: Path) -> object:
+    def deny_iterdir(self: Path) -> Iterator[Path]:
         if self == unreadable:
             msg = "permission denied"
             raise PermissionError(msg)

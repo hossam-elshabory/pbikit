@@ -7,7 +7,8 @@ files under `tests/fixtures/` are modified.
 
 - **Date:** 2026-12-23 (UTC)
 - **Package:** `pbikit 1.0.0` from the repository source tree (`uv run pbikit`)
-- **Platform:** Linux, Python 3.14, offline temporary copies of the Sales fixture
+- **Platform:** Linux, Python 3.14 (supported range: Python 3.12 or newer; CI tests
+  Python 3.12, 3.13, and 3.14), offline temporary copies of the Sales fixture
 
 All scenarios follow the skill workflow: locate → inspect where needed → plan with
 `--dry-run` → apply → validate with `--json`, then confirm the observed result.

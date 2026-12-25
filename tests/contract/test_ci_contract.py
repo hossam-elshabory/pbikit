@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,10 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
 DOCS = REPO_ROOT / "docs"
 STAMP_SCRIPT = REPO_ROOT / "tools" / "stamp_skill_versions.py"
+DISTRIBUTION_CHECK_SCRIPT = REPO_ROOT / "tools" / "check_distribution_contents.py"
+DISTRIBUTION_CHECK_COMMAND = "python tools/check_distribution_contents.py dist"
+PRERELEASE_DIST_ARTIFACT = "dist-prerelease"
+RELEASE_DIST_ARTIFACT = "dist"
 SKILL_NAMES = (
     "pbikit",
     "pbikit-measure-authoring",
@@ -133,6 +138,55 @@ def test_release_workflow_smokes_built_wheel_before_release_on_both_os() -> None
     assert "skills validate" in script
     assert "model inspect" in script
     assert 'payload["ok"] is True' in script
+
+
+def _artifact_step(job: dict[str, Any], action_prefix: str) -> dict[str, Any]:
+    steps = job["steps"]
+    assert isinstance(steps, list)
+    matches = [
+        step
+        for step in steps
+        if isinstance(step, dict) and str(step.get("uses", "")).startswith(action_prefix)
+    ]
+    assert len(matches) == 1, matches
+    return matches[0]
+
+
+def test_release_workflow_artifact_names_are_unique_and_routed_to_the_right_jobs() -> None:
+    workflow = _load_workflow("release.yml")
+    upload_names: list[str] = []
+    for job in workflow["jobs"].values():
+        for step in job["steps"]:
+            if not isinstance(step, dict):
+                continue
+            if str(step.get("uses", "")).startswith("actions/upload-artifact@"):
+                upload_names.append(str(step["with"]["name"]))
+
+    assert len(upload_names) == len(set(upload_names)), upload_names
+    assert set(upload_names) == {PRERELEASE_DIST_ARTIFACT, RELEASE_DIST_ARTIFACT}
+
+    verify_quality = _job(workflow, "verify-quality")
+    smoke = _job(workflow, "smoke")
+    release = _job(workflow, "release")
+    testpypi = _job(workflow, "testpypi")
+    publish = _job(workflow, "publish")
+
+    quality_upload = _artifact_step(verify_quality, "actions/upload-artifact@")
+    assert quality_upload["with"]["name"] == PRERELEASE_DIST_ARTIFACT
+
+    release_upload = _artifact_step(release, "actions/upload-artifact@")
+    assert release_upload["with"]["name"] == RELEASE_DIST_ARTIFACT
+
+    smoke_download = _artifact_step(smoke, "actions/download-artifact@")
+    assert smoke_download["with"]["name"] == PRERELEASE_DIST_ARTIFACT
+    assert smoke_download["with"]["path"] == "dist"
+    assert "dist/*.whl" in _run_script(smoke)
+
+    testpypi_download = _artifact_step(testpypi, "actions/download-artifact@")
+    assert testpypi_download["with"]["name"] == RELEASE_DIST_ARTIFACT
+
+    publish_download = _artifact_step(publish, "actions/download-artifact@")
+    assert publish_download["with"]["name"] == RELEASE_DIST_ARTIFACT
 
 
 def test_release_workflow_gates_semantic_release_on_quality_and_tests() -> None:
@@ -317,10 +371,24 @@ def test_release_workflow_runs_psr_smokes_and_publishes_via_oidc() -> None:
     assert testpypi_publish_inputs["repository-url"] == "https://test.pypi.org/legacy/"
     assert "password" not in testpypi_publish_inputs
     assert "token" not in testpypi_publish_inputs
+    testpypi_verify_steps = [
+        step
+        for step in testpypi_steps
+        if step.get("name") == "Verify install from TestPyPI in clean venv"
+    ]
+    assert len(testpypi_verify_steps) == 1
+    testpypi_verify_step = testpypi_verify_steps[0]
     testpypi_script = _run_script(testpypi)
     assert "--index-url https://test.pypi.org/simple/" in testpypi_script
     assert "--extra-index-url https://pypi.org/simple" in testpypi_script
     assert '"$pbikit" --version' in testpypi_script
+    assert release["outputs"]["version"] == "${{ steps.release.outputs.version }}"
+    testpypi_env = testpypi_verify_step["env"]
+    assert testpypi_env["RELEASE_VERSION"] == "${{ needs.release.outputs.version }}"
+    assert "pbikit==$RELEASE_VERSION" in testpypi_script
+    assert "for attempt" in testpypi_script
+    assert "sleep" in testpypi_script
+    assert '"$installed_version" != "$RELEASE_VERSION"' in testpypi_script
 
     assert publish["environment"]["name"] == "pypi"
     assert publish["permissions"]["id-token"] == "write"
@@ -476,15 +544,14 @@ def test_python_312_floor_is_documented_in_docs_adr_and_bundled_skills() -> None
     assert "Python 3.12" in contributing
     assert "Python 3.12 or newer" in release_notes
     assert "Python 3.12" in adr
-    for name in SKILL_NAMES:
-        skill_text = (REPO_ROOT / "src" / "pbikit" / "skills" / name / "SKILL.md").read_text(
-            encoding="utf-8"
-        )
-        references = sorted((REPO_ROOT / "src" / "pbikit" / "skills" / name).rglob("*.md"))
-        combined = (
-            skill_text + "\n" + "\n".join(path.read_text(encoding="utf-8") for path in references)
-        )
-        assert "Python 3.12" in combined, name
+    router = REPO_ROOT / "src" / "pbikit" / "skills" / "pbikit" / "SKILL.md"
+    router_text = router.read_text(encoding="utf-8")
+    assert router_text.count("Python 3.12") == 1
+    assert "Python 3.12 or newer" in router_text
+    for path in sorted((REPO_ROOT / "src" / "pbikit" / "skills").rglob("*.md")):
+        if path == router:
+            continue
+        assert "Python 3.12" not in path.read_text(encoding="utf-8"), path
 
 
 def test_release_notes_document_policy_exceptions_and_commit_guarantee() -> None:
@@ -782,7 +849,33 @@ def test_sdist_configuration_includes_image_assets() -> None:
     assert any(pattern == "assets" or pattern.startswith("assets/") for pattern in include), include
 
 
+def test_built_sdist_actually_contains_image_assets(tmp_path: Path) -> None:
+    uv = shutil.which("uv")
+    assert uv is not None
+    result = subprocess.run(
+        [uv, "build", "--sdist", "--out-dir", str(tmp_path)],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        timeout=120,
+    )
+
+    assert result.returncode == 0, result.stderr
+    sdists = sorted(tmp_path.glob("*.tar.gz"))
+    assert len(sdists) == 1
+    with tarfile.open(sdists[0], "r:gz") as archive:
+        members = set(archive.getnames())
+    assets = [path for path in (REPO_ROOT / "assets").rglob("*") if path.is_file()]
+    assert assets
+    for asset in assets:
+        relative = asset.relative_to(REPO_ROOT).as_posix()
+        assert any(name.endswith(f"/{relative}") for name in members), relative
+
+
 def test_ci_and_release_validate_distribution_metadata_and_wheel_contents() -> None:
+    assert DISTRIBUTION_CHECK_SCRIPT.is_file()
     for name, job_name in (("ci.yml", "quality"), ("release.yml", "verify-quality")):
         job = _job(_load_workflow(name), job_name)
         script = _run_script(job)
@@ -791,12 +884,12 @@ def test_ci_and_release_validate_distribution_metadata_and_wheel_contents() -> N
         assert "twine check" in script, name
         build_index = script.index("uv build")
         twine_index = script.index("twine check")
+        check_index = script.index(DISTRIBUTION_CHECK_COMMAND)
         assert build_index < twine_index, name
-        assert "py.typed" in script, name
-        assert "pbikit/skills/" in script, name
-        assert "LICENSE" in script, name
+        assert build_index < check_index, name
+        assert "<<" not in script, name
         assert any(
-            str(step.get("name", "")).lower() == "validate wheel contents" for step in steps
+            str(step.get("name", "")).lower() == "validate distribution contents" for step in steps
         ), name
     assert any(
         entry == "twine" or entry.startswith(("twine==", "twine>=", "twine<"))

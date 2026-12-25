@@ -85,13 +85,6 @@ def _write_bundled_catalogue(
         )
 
 
-def _use_bundled_root(
-    monkeypatch: pytest.MonkeyPatch,
-    root: Path,
-) -> None:
-    monkeypatch.setattr(validator_module, "files", lambda _package: root)
-
-
 def test_valid_external_skill_passes(
     tmp_path: Path,
     write_skill: Callable[..., Path],
@@ -793,14 +786,14 @@ def test_bundled_skills_report_has_no_issues() -> None:
 def test_validate_bundled_skills_rejects_extra_bundled_skill_directory(
     tmp_path: Path,
     write_skill: Callable[..., Path],
-    monkeypatch: pytest.MonkeyPatch,
+    use_bundled_root: Callable[..., None],
 ) -> None:
     _write_bundled_catalogue(tmp_path, write_skill)
     write_skill(
         tmp_path / "extra-skill",
         skill_md=_bundled_frontmatter("extra-skill") + "# Extra\n",
     )
-    _use_bundled_root(monkeypatch, tmp_path)
+    use_bundled_root(validator_module, tmp_path)
 
     report = validate_bundled_skills()
 
@@ -813,9 +806,9 @@ def test_validate_bundled_skills_rejects_extra_bundled_skill_directory(
 
 def test_validate_bundled_skills_rejects_missing_locked_skill(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    use_bundled_root: Callable[..., None],
 ) -> None:
-    _use_bundled_root(monkeypatch, tmp_path)
+    use_bundled_root(validator_module, tmp_path)
 
     report = validate_bundled_skills()
 
@@ -828,11 +821,11 @@ def test_validate_bundled_skills_rejects_missing_locked_skill(
 def test_list_bundled_skills_fails_closed_when_skill_file_is_missing(
     tmp_path: Path,
     write_skill: Callable[..., Path],
-    monkeypatch: pytest.MonkeyPatch,
+    use_bundled_root: Callable[..., None],
 ) -> None:
     _write_bundled_catalogue(tmp_path, write_skill)
     (tmp_path / "pbikit" / "SKILL.md").unlink()
-    _use_bundled_root(monkeypatch, tmp_path)
+    use_bundled_root(validator_module, tmp_path)
 
     with pytest.raises(SkillValidationError) as exc_info:
         list_bundled_skills()
@@ -846,11 +839,11 @@ def test_list_bundled_skills_fails_closed_when_skill_file_is_missing(
 def test_list_bundled_skills_fails_closed_when_skill_file_is_unparsable(
     tmp_path: Path,
     write_skill: Callable[..., Path],
-    monkeypatch: pytest.MonkeyPatch,
+    use_bundled_root: Callable[..., None],
 ) -> None:
     _write_bundled_catalogue(tmp_path, write_skill)
     (tmp_path / "pbikit" / "SKILL.md").write_text("---\nname: [bad\n---\n", encoding="utf-8")
-    _use_bundled_root(monkeypatch, tmp_path)
+    use_bundled_root(validator_module, tmp_path)
 
     with pytest.raises(SkillValidationError) as exc_info:
         list_bundled_skills()
@@ -991,11 +984,11 @@ def test_external_reference_symlink_escaping_root_is_rejected(
 
 def test_validate_bundled_skills_reports_unreadable_bundled_root(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    use_bundled_root: Callable[..., None],
 ) -> None:
     root = tmp_path / "not-a-directory"
     root.write_text("not a directory\n", encoding="utf-8")
-    _use_bundled_root(monkeypatch, root)
+    use_bundled_root(validator_module, root)
 
     report = validate_bundled_skills()
 
@@ -1010,11 +1003,11 @@ def test_validate_bundled_skills_reports_unreadable_bundled_root(
 
 def test_list_bundled_skills_fails_closed_when_bundled_root_unreadable(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    use_bundled_root: Callable[..., None],
 ) -> None:
     root = tmp_path / "not-a-directory"
     root.write_text("not a directory\n", encoding="utf-8")
-    _use_bundled_root(monkeypatch, root)
+    use_bundled_root(validator_module, root)
 
     with pytest.raises(SkillValidationError) as exc_info:
         list_bundled_skills()

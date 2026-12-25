@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 __all__ = [
     "ListedMeasure",
     "MeasureAddRequest",
+    "MeasureListResult",
     "add_measure_plan",
     "list_measures",
 ]
@@ -59,6 +60,14 @@ class ListedMeasure:
     table: ObjectName
     name: ObjectName
     expression: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class MeasureListResult:
+    """Measures plus the canonical table filter resolved by the use case."""
+
+    table: str | None
+    measures: tuple[ListedMeasure, ...]
 
 
 def _measure_count(node: TmdlNode) -> int:
@@ -169,10 +178,11 @@ def list_measures(
     loaded: LoadedModel,
     *,
     table_name: str | None = None,
-) -> tuple[ListedMeasure, ...]:
-    """Return all measures, optionally filtered to one table case-insensitively."""
+) -> MeasureListResult:
+    """Return all measures and the canonical table filter, case-insensitively."""
     if table_name is None:
         tables = loaded.snapshot.tables
+        canonical_table = None
     else:
         if table_name == "":
             raise PlanRefusedError(
@@ -188,7 +198,8 @@ def list_measures(
                 hint="Pass --table with an existing table name.",
             )
         tables = (table,)
-    return tuple(
+        canonical_table = table.name.value
+    measures = tuple(
         ListedMeasure(
             table=table.name,
             name=measure.name,
@@ -197,3 +208,4 @@ def list_measures(
         for table in tables
         for measure in table.measures
     )
+    return MeasureListResult(table=canonical_table, measures=measures)

@@ -39,7 +39,6 @@ from pbikit.cli.render import (
     format_human_diagnostic,
     render_rich,
 )
-from pbikit.domain.values import ObjectName
 from pbikit.errors import PbikitError
 
 if TYPE_CHECKING:
@@ -154,12 +153,6 @@ def _measure_list(
     table_name: str | None,
     json_output: bool,
 ) -> None:
-    if table_name == "":
-        raise PbikitError(
-            code="cli.usage.invalid-value",
-            message="The --table filter must not be empty.",
-            hint="Omit --table to list all tables or provide a non-empty table name.",
-        )
     inspection = inspect_model(
         model_path,
         cwd=Path.cwd(),
@@ -174,21 +167,16 @@ def _measure_list(
             diagnostics=to_contract_diagnostics(inspection.errors),
             warnings=to_contract_diagnostics(inspection.warnings),
         )
-    measures = list_measures(inspection.loaded, table_name=table_name)
+    result = list_measures(inspection.loaded, table_name=table_name)
     warning_models = to_contract_diagnostics(inspection.warnings)
-    canonical_table = table_name
-    if table_name is not None:
-        table = inspection.loaded.snapshot.table(ObjectName(table_name))
-        if table is not None:
-            canonical_table = table.name.value
     if json_output:
-        payload = build_measure_list_payload(measures, table_name=canonical_table)
+        payload = build_measure_list_payload(result.measures, table_name=result.table)
         envelope = envelope_success("measure list", payload, warnings=warning_models)
         click.echo(format_envelope_json(envelope))
         return
     for warning in warning_models:
         click.echo(format_human_diagnostic(warning), err=True)
-    click.echo(render_measure_list_human(measures).rstrip("\n"))
+    click.echo(render_measure_list_human(result.measures).rstrip("\n"))
 
 
 @click.command(

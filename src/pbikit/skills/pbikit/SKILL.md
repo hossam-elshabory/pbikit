@@ -11,7 +11,8 @@ metadata:
 # Authoring a pbikit semantic model
 
 Use this router skill for any local Power BI TMDL semantic-model task. It owns the
-shared workflow contract and points to the task skill for the edit you are making. pbikit requires Python 3.12 or newer.
+shared workflow contract and points to the task skill for the edit you are making.
+pbikit requires Python 3.12 or newer on Linux and Windows.
 
 ## Route by task
 
