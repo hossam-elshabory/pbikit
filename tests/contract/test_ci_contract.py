@@ -793,8 +793,7 @@ def test_readme_links_and_logo_use_absolute_github_urls() -> None:
     assert targets
     assert all(target.startswith("https://") for target in targets), targets
     assert (
-        'src="https://raw.githubusercontent.com/hossam-elshabory/pbikit/main/assets/logo.png"'
-        in readme
+        'src="https://raw.githubusercontent.com/outlier-co/pbikit/main/assets/logo.png"' in readme
     )
     for document in ("CONTRIBUTING.md", "SECURITY.md", "GLOSSARY.md", "LICENSE"):
         assert any(target.endswith(f"/main/{document}") for target in targets), document

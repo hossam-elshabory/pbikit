@@ -35,11 +35,11 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/hossam-elshabory/pbikit"
-Repository = "https://github.com/hossam-elshabory/pbikit"
-Issues = "https://github.com/hossam-elshabory/pbikit/issues"
-Changelog = "https://github.com/hossam-elshabory/pbikit/blob/main/CHANGELOG.md"
-"Security Policy" = "https://github.com/hossam-elshabory/pbikit/security/policy"
+Homepage = "https://github.com/outlier-co/pbikit"
+Repository = "https://github.com/outlier-co/pbikit"
+Issues = "https://github.com/outlier-co/pbikit/issues"
+Changelog = "https://github.com/outlier-co/pbikit/blob/main/CHANGELOG.md"
+"Security Policy" = "https://github.com/outlier-co/pbikit/security/policy"
 
 [project.scripts]
 pbikit = "pbikit.cli:main"
