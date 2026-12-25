@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from hashlib import sha256
 from typing import TYPE_CHECKING
 
@@ -91,6 +92,46 @@ def test_commit_preserves_permissions_and_writes_bom_and_new_files(tmp_path: Pat
     assert existing.stat().st_mode & 0o777 == 0o640
     assert new.read_bytes() == b"created\n"
     assert sorted(path.name for path in tmp_path.iterdir()) == ["A.tmdl", "B.tmdl"]
+
+
+def test_new_file_permissions_follow_process_umask_and_preserve_existing_modes(
+    tmp_path: Path,
+) -> None:
+    existing = tmp_path / "A.tmdl"
+    existing.write_text("old\n", encoding="utf-8")
+    existing.chmod(0o640)
+
+    new_restrictive = tmp_path / "B.tmdl"
+    change_restrictive = FileChange(
+        document_id=DocumentId("B.tmdl"),
+        path=new_restrictive,
+        original_hash=None,
+        new_text="restricted\n",
+        summary="create",
+    )
+    original_umask = os.umask(0o077)
+    try:
+        commit_plan_files(_plan((change_restrictive,)))
+    finally:
+        os.umask(original_umask)
+    assert new_restrictive.stat().st_mode & 0o777 == 0o600
+
+    new_normal = tmp_path / "C.tmdl"
+    change_normal = FileChange(
+        document_id=DocumentId("C.tmdl"),
+        path=new_normal,
+        original_hash=None,
+        new_text="normal\n",
+        summary="create",
+    )
+    existing_change = _change(existing, "new\n")
+    original_umask = os.umask(0o022)
+    try:
+        commit_plan_files(_plan((change_normal, existing_change)))
+    finally:
+        os.umask(original_umask)
+    assert new_normal.stat().st_mode & 0o777 == 0o644
+    assert existing.stat().st_mode & 0o777 == 0o640
 
 
 def test_deletion_and_edit_commit_rolls_back_on_partial_failure(tmp_path: Path) -> None:

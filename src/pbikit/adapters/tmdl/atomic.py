@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 __all__ = ["commit_plan", "commit_plan_files", "hash_bytes"]
 
 _UTF8_BOM = b"\xef\xbb\xbf"
-_DEFAULT_NEW_FILE_MODE = 0o644
+_NEW_FILE_MODE_BASE = 0o666
 _SHA256_HEX_LENGTH = 64
 _REPLACE_TYPE = Callable[[Path, Path], None]
 
@@ -69,6 +69,12 @@ def _commit_error(message: str, document: str | None = None) -> PbikitError:
     )
 
 
+def _new_file_mode() -> int:
+    current_umask = os.umask(0)
+    os.umask(current_umask)
+    return _NEW_FILE_MODE_BASE & ~current_umask
+
+
 def _unique_sibling(path: Path, suffix: str) -> Path:
     handle, name = tempfile.mkstemp(prefix=f".{path.name}.pbikit-", suffix=suffix, dir=path.parent)
     os.close(handle)
@@ -99,7 +105,7 @@ def _stage_file(change: FileChange) -> _StagedFile:
         raise _write_error(msg, document)
     existed = path.exists()
     original_bytes: bytes | None = None
-    mode = _DEFAULT_NEW_FILE_MODE
+    mode = _new_file_mode()
     if existed:
         try:
             original_bytes = path.read_bytes()
