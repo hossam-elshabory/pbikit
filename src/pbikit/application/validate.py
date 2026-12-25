@@ -5,15 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from pbikit.domain.dax import (
-    build_source_map,
-    build_validation_index,
-    iter_measure_analysis_targets,
-)
+from pbikit.application.measure_analysis import analyze_measure_targets
+from pbikit.domain.dax import build_validation_index
 from pbikit.domain.diagnostics import HARD_PARSER_DIAGNOSTIC_IDS, order_diagnostics
 from pbikit.domain.rules import validate_snapshot
 from pbikit.domain.values import Severity
-from pbikit.ports.dax_analyzer import DaxRequest
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -54,21 +50,16 @@ def _analyze_measures(
     suppressed_documents: frozenset[DocumentId],
 ) -> tuple[Diagnostic, ...]:
     index = build_validation_index(loaded.snapshot, suppressed_documents=suppressed_documents)
-    collected: list[Diagnostic] = []
-    for target in iter_measure_analysis_targets(
-        loaded.snapshot,
-        suppressed_documents=suppressed_documents,
-    ):
-        analysis = analyzer.analyze(
-            DaxRequest(
-                expression=target.expression.value,
-                index=index,
-                current_table=target.current_table,
-                source_map=build_source_map(target.document, target.expression),
-            )
+    return tuple(
+        diagnostic
+        for result in analyze_measure_targets(
+            loaded.snapshot,
+            analyzer,
+            index=index,
+            suppressed_documents=suppressed_documents,
         )
-        collected.extend(analysis.diagnostics)
-    return tuple(collected)
+        for diagnostic in result.analysis.diagnostics
+    )
 
 
 def validate_model(

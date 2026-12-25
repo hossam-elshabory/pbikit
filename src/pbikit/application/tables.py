@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from typing import TYPE_CHECKING
 
+from pbikit.application.measure_analysis import analyze_measure_targets
 from pbikit.application.measure_targets import (
     TableSite,
     indent_unit,
@@ -30,19 +31,13 @@ from pbikit.application.tmdl_nodes import (
     remove_declaration_text,
 )
 from pbikit.domain.change_plan import ChangePlan, FileChange, PlannedChange, PlanTarget
-from pbikit.domain.dax import (
-    DaxReferenceKind,
-    build_model_index,
-    build_source_map,
-    iter_measure_analysis_targets,
-)
+from pbikit.domain.dax import DaxReferenceKind, build_model_index
 from pbikit.domain.diagnostics import Diagnostic
 from pbikit.domain.documents import ROOT_FILE_NAMES
 from pbikit.domain.filenames import is_safe_filename
 from pbikit.domain.tmdl_render import normalize_newlines, render_description, render_table_lines
 from pbikit.domain.values import DocumentId, ObjectName, Severity, SourceRef
 from pbikit.errors import PbikitError
-from pbikit.ports.dax_analyzer import DaxRequest
 
 if TYPE_CHECKING:
     from pbikit.domain.dax import DaxReference
@@ -476,21 +471,11 @@ def _dax_dependencies(
     table_name: ObjectName,
 ) -> tuple[str, ...]:
     index = build_model_index(loaded.snapshot)
-    reasons: list[str] = []
-    for target in iter_measure_analysis_targets(loaded.snapshot):
-        analysis = analyzer.analyze(
-            DaxRequest(
-                expression=target.expression.value,
-                index=index,
-                current_table=target.current_table,
-                source_map=build_source_map(target.document, target.expression),
-            )
-        )
-        if any(_reference_targets_table(ref, table_name) for ref in analysis.references):
-            reasons.append(
-                f"measure in table '{target.current_table.value}' referencing '{table_name.value}'"
-            )
-    return tuple(reasons)
+    return tuple(
+        f"measure in table '{result.target.current_table.value}' referencing '{table_name.value}'"
+        for result in analyze_measure_targets(loaded.snapshot, analyzer, index=index)
+        if any(_reference_targets_table(ref, table_name) for ref in result.analysis.references)
+    )
 
 
 def _table_dependent_reasons(

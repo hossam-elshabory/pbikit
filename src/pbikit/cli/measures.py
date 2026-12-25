@@ -13,6 +13,7 @@ from pbikit.adapters.tmdl.discovery import discover_model
 from pbikit.adapters.tmdl.store import LocalModelStore, rebuild_loaded_model
 from pbikit.application.inspect import inspect_model
 from pbikit.application.measure_updates import (
+    MeasureDeleteMode,
     MeasureDeleteRequest,
     MeasureUpdateRequest,
     delete_measure_plan,
@@ -313,7 +314,7 @@ def _measure_delete(  # noqa: PLR0913
     model_path: Path | None,
     table_name: str,
     measure_name: str,
-    force: bool,
+    mode: MeasureDeleteMode,
     dry_run: bool,
     json_output: bool,
 ) -> None:
@@ -323,7 +324,7 @@ def _measure_delete(  # noqa: PLR0913
             message="Table and measure names must not be empty.",
             hint="Provide non-empty values for --table and --name.",
         )
-    request = MeasureDeleteRequest(table=table_name, name=measure_name, force=force)
+    request = MeasureDeleteRequest(table=table_name, name=measure_name, mode=mode)
     analyzer = LocalDaxAnalyzer()
     result = execute_mutation(
         model_path,
@@ -439,11 +440,12 @@ def measure_delete_command(  # noqa: PLR0913
     json_output: bool,
 ) -> None:
     """Run ``pbikit measure delete``."""
+    mode = MeasureDeleteMode.FORCE if force else MeasureDeleteMode.GUARDED
     _measure_delete(
         model_path=model_path,
         table_name=table_name,
         measure_name=measure_name,
-        force=force,
+        mode=mode,
         dry_run=dry_run,
         json_output=json_output,
     )

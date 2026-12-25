@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import StrEnum
 from hashlib import sha256
 from typing import TYPE_CHECKING
 
 from pbikit.application.field_edits import DeclarationEdits, field_mode
 from pbikit.application.field_edits import normalize_clear_fields as _normalize_clear_fields
+from pbikit.application.measure_analysis import analyze_measure_targets
 from pbikit.application.measure_targets import (
     declaration_ambiguity_errors,
     expression_empty_diagnostic,
@@ -27,14 +29,11 @@ from pbikit.domain.change_plan import ChangePlan, FileChange, PlannedChange, Pla
 from pbikit.domain.dax import (
     DaxReferenceKind,
     build_model_index,
-    build_source_map,
     is_effectively_empty_dax,
-    iter_measure_analysis_targets,
 )
 from pbikit.domain.tmdl_render import normalize_expression_text, normalize_newlines
 from pbikit.domain.values import ObjectName
 from pbikit.errors import PbikitError
-from pbikit.ports.dax_analyzer import DaxRequest
 
 if TYPE_CHECKING:
     from pbikit.application.measure_targets import TableSite
@@ -46,6 +45,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "CLEARABLE_MEASURE_FIELDS",
+    "MeasureDeleteMode",
     "MeasureDeleteRequest",
     "MeasureUpdateRequest",
     "delete_measure_plan",
@@ -77,13 +77,20 @@ class MeasureUpdateRequest:
     clear: tuple[str, ...] = ()
 
 
+class MeasureDeleteMode(StrEnum):
+    """Whether measure deletion checks dependents before planning."""
+
+    GUARDED = "guarded"
+    FORCE = "force"
+
+
 @dataclass(frozen=True, slots=True)
 class MeasureDeleteRequest:
     """Typed values for one ``measure delete`` invocation."""
 
     table: str
     name: str
-    force: bool = False
+    mode: MeasureDeleteMode = MeasureDeleteMode.GUARDED
 
 
 def normalize_clear_fields(clear_fields: tuple[str, ...]) -> tuple[str, ...]:
@@ -286,6 +293,8 @@ def _reference_targets_measure(
         if reference.table is None:
             return False
         table = snapshot.table(reference.table)
+        # Fail closed: a qualifier without a matching column may still be a
+        # table-qualified measure reference, so treat it as a dependency.
         return table is None or table.column(member) is None
     return False
 
@@ -296,30 +305,15 @@ def _measure_dependent_reasons(
     target_table: Table,
     target_measure: ObjectName,
 ) -> tuple[str, ...]:
-    target = target_table.measure(target_measure)
-    target_expression_id = id(target.expression) if target is not None else None
     index = build_model_index(loaded.snapshot)
-    measure_names = {
-        id(measure.expression): measure.name
-        for table in loaded.snapshot.tables
-        for measure in table.measures
-        if measure.expression is not None
-    }
     reasons: list[str] = []
-    for analysis_target in iter_measure_analysis_targets(loaded.snapshot):
-        if id(analysis_target.expression) == target_expression_id:
+    for result in analyze_measure_targets(loaded.snapshot, analyzer, index=index):
+        analysis_target = result.target
+        if (
+            analysis_target.current_table == target_table.name
+            and analysis_target.measure_name == target_measure
+        ):
             continue
-        analysis = analyzer.analyze(
-            DaxRequest(
-                expression=analysis_target.expression.value,
-                index=index,
-                current_table=analysis_target.current_table,
-                source_map=build_source_map(
-                    analysis_target.document,
-                    analysis_target.expression,
-                ),
-            )
-        )
         if any(
             _reference_targets_measure(
                 loaded.snapshot,
@@ -327,14 +321,11 @@ def _measure_dependent_reasons(
                 target_measure,
                 current_table=analysis_target.current_table,
             )
-            for reference in analysis.references
+            for reference in result.analysis.references
         ):
-            dependent = measure_names.get(id(analysis_target.expression))
-            dependent_name = (
-                dependent.value if dependent is not None else analysis_target.current_table.value
-            )
             reasons.append(
-                f"measure '{dependent_name}' in table '{analysis_target.current_table.value}'"
+                f"measure '{analysis_target.measure_name.value}' in table "
+                f"'{analysis_target.current_table.value}'"
             )
     return tuple(reasons)
 
@@ -358,22 +349,23 @@ def delete_measure_plan(
         table_name=request.table,
         measure_name=request.name,
     )
-    dependents = _measure_dependent_reasons(
-        loaded,
-        analyzer,
-        target.table,
-        target.measure_name,
-    )
-    if dependents and not request.force:
-        joined = ", ".join(dependents)
-        raise PlanRefusedError(
-            code="measure.in-use",
-            message=f"Measure '{target.measure_name.value}' is in use by {joined}.",
-            hint=(
-                "Remove or update the dependent measures before deleting it, "
-                "or re-run with --force after review."
-            ),
+    if request.mode is MeasureDeleteMode.GUARDED:
+        dependents = _measure_dependent_reasons(
+            loaded,
+            analyzer,
+            target.table,
+            target.measure_name,
         )
+        if dependents:
+            joined = ", ".join(dependents)
+            raise PlanRefusedError(
+                code="measure.in-use",
+                message=f"Measure '{target.measure_name.value}' is in use by {joined}.",
+                hint=(
+                    "Remove or update the dependent measures before deleting it, "
+                    "or re-run with --force after review."
+                ),
+            )
     document = target.site.document
     node = target.site.node
     new_text = remove_declaration_text(document, node)

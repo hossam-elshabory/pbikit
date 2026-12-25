@@ -107,6 +107,7 @@ class DaxTableIndex:
     _columns_by_key: dict[str, ObjectName] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
+        # Derived lookup index over columns; declaration order stays in ``columns``.
         by_key: dict[str, ObjectName] = {}
         for column in self.columns:
             by_key.setdefault(column.key, column)
@@ -137,6 +138,7 @@ class DaxModelIndex:
     )
 
     def __post_init__(self) -> None:
+        # Derived lookup indexes; declaration order stays in ``tables`` and ``measures``.
         tables_by_key: dict[str, DaxTableIndex] = {}
         for table in self.tables:
             tables_by_key.setdefault(table.name.key, table)
@@ -175,11 +177,12 @@ class DaxSourceLine:
 
 @dataclass(frozen=True, slots=True)
 class DaxAnalysisTarget:
-    """One existing measure expression paired with its document and table."""
+    """One existing measure expression paired with its document, table, and name."""
 
     document: TmdlDocument
     expression: Expression
     current_table: ObjectName
+    measure_name: ObjectName
 
 
 @dataclass(frozen=True, slots=True)
@@ -298,6 +301,7 @@ def iter_measure_analysis_targets(
                     document=document,
                     expression=expression,
                     current_table=table.name,
+                    measure_name=measure.name,
                 )
             )
     return tuple(targets)

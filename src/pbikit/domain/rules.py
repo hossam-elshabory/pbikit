@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
@@ -97,16 +96,7 @@ def _property_value(node: TmdlNode) -> str | None:
     return None
 
 
-_SITE_CACHE: ContextVar[tuple[int, tuple[_DeclarationSite, ...]] | None] = ContextVar(
-    "pbikit_rule_sites",
-    default=None,
-)
-
-
 def _declaration_sites(snapshot: Snapshot) -> tuple[_DeclarationSite, ...]:
-    cached = _SITE_CACHE.get()
-    if cached is not None and cached[0] == id(snapshot):
-        return cached[1]
     return tuple(_iter_declaration_sites(snapshot))
 
 
@@ -852,11 +842,7 @@ def validate_snapshot(
     suppressed_documents: frozenset[DocumentId] = frozenset(),
 ) -> tuple[Diagnostic, ...]:
     """Run registered rules, stamping ids/severities, and return ordered diagnostics."""
-    token = _SITE_CACHE.set((id(snapshot), tuple(_iter_declaration_sites(snapshot))))
-    try:
-        return _run_rules(snapshot, suppressed_documents)
-    finally:
-        _SITE_CACHE.reset(token)
+    return _run_rules(snapshot, suppressed_documents)
 
 
 def _run_rules(

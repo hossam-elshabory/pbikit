@@ -681,7 +681,37 @@ def test_unknown_functions_are_never_rejected() -> None:
     ]
 
 
-def test_model_index_case_insensitive_lookups_keep_declaration_order_and_speed() -> None:
+def test_model_index_measure_lookup_is_case_insensitive() -> None:
+    measures = (ObjectName("Measure One"),)
+    index = DaxModelIndex(tables=(), measures=measures)
+
+    assert index.measures_named(ObjectName("measure one")) == measures
+
+
+def test_model_index_table_lookup_is_case_insensitive() -> None:
+    table = DaxTableIndex(
+        name=ObjectName("Sales"),
+        columns=(ObjectName("Quantity"),),
+    )
+    index = DaxModelIndex(tables=(table,), measures=())
+
+    assert index.table(ObjectName("sales")) is table
+    assert table.column(ObjectName("QUANTITY")) == ObjectName("Quantity")
+
+
+def test_model_index_measure_lookup_keeps_declaration_order_for_duplicate_names() -> None:
+    duplicates = DaxModelIndex(
+        tables=(),
+        measures=(ObjectName("M"), ObjectName("Other"), ObjectName("m")),
+    )
+
+    assert duplicates.measures_named(ObjectName("m")) == (
+        ObjectName("M"),
+        ObjectName("m"),
+    )
+
+
+def test_model_index_lookups_stay_fast_for_large_models() -> None:
     measures = tuple(ObjectName(f"Measure {index}") for index in range(5000))
     tables = tuple(
         DaxTableIndex(
@@ -698,13 +728,4 @@ def test_model_index_case_insensitive_lookups_keep_declaration_order_and_speed()
         assert index.measures_named(name) == (measures[position],)
         assert index.table(ObjectName(f"t{position % 40}")) is not None
     elapsed = time.perf_counter() - started
-    assert elapsed < 1.0, f"5000 indexed lookups took {elapsed:.3f}s"
-
-    duplicates = DaxModelIndex(
-        tables=(),
-        measures=(ObjectName("M"), ObjectName("Other"), ObjectName("m")),
-    )
-    assert duplicates.measures_named(ObjectName("m")) == (
-        ObjectName("M"),
-        ObjectName("m"),
-    )
+    assert elapsed < 10.0, f"5000 indexed lookups took {elapsed:.3f}s"

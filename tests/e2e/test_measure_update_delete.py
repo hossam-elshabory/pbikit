@@ -38,6 +38,10 @@ def _snapshot(root: Path) -> dict[str, bytes]:
     }
 
 
+def _add_table(model: Path, filename: str, text: str) -> None:
+    (model / "definition" / "tables" / filename).write_text(text, encoding="utf-8")
+
+
 def test_measure_update_replaces_expression_and_preserves_untouched_bytes(
     tmp_path: Path,
 ) -> None:
@@ -869,9 +873,7 @@ def test_measure_update_edits_measure_declared_in_secondary_table_document(
     )
 
 
-def test_measure_delete_refuses_when_referenced_and_dry_run_touches_nothing(
-    tmp_path: Path,
-) -> None:
+def test_measure_delete_refuses_when_referenced(tmp_path: Path) -> None:
     model = _write_model(
         tmp_path / "M.SemanticModel",
         (
@@ -904,6 +906,21 @@ def test_measure_delete_refuses_when_referenced_and_dry_run_touches_nothing(
     assert _snapshot(model) == before
     assert not list(model.rglob("*.tmp"))
 
+
+def test_measure_delete_refusal_dry_run_touches_nothing(tmp_path: Path) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        (
+            "table T\n"
+            "\tcolumn A\n"
+            "\t\tdataType: int64\n"
+            "\n"
+            "\tmeasure Base = SUM(T[A])\n"
+            "\n"
+            "\tmeasure Dependent = [Base] * 2\n"
+        ),
+    )
+    before = _snapshot(model)
     dry = _invoke(
         "delete",
         "--model",
@@ -921,9 +938,7 @@ def test_measure_delete_refuses_when_referenced_and_dry_run_touches_nothing(
     assert not list(model.rglob("*.tmp"))
 
 
-def test_measure_delete_force_dry_run_and_apply_report_dependent_warning(
-    tmp_path: Path,
-) -> None:
+def test_measure_delete_force_dry_run_plans_delete_without_write(tmp_path: Path) -> None:
     model = _write_model(
         tmp_path / "M.SemanticModel",
         (
@@ -936,7 +951,6 @@ def test_measure_delete_force_dry_run_and_apply_report_dependent_warning(
             "\tmeasure Dependent = [Base] * 2\n"
         ),
     )
-    table_file = model / "definition" / "tables" / "T.tmdl"
     before = _snapshot(model)
     dry = _invoke(
         "delete",
@@ -959,6 +973,21 @@ def test_measure_delete_force_dry_run_and_apply_report_dependent_warning(
     )
     assert _snapshot(model) == before
 
+
+def test_measure_delete_force_apply_reports_dependent_warning(tmp_path: Path) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        (
+            "table T\n"
+            "\tcolumn A\n"
+            "\t\tdataType: int64\n"
+            "\n"
+            "\tmeasure Base = SUM(T[A])\n"
+            "\n"
+            "\tmeasure Dependent = [Base] * 2\n"
+        ),
+    )
+    table_file = model / "definition" / "tables" / "T.tmdl"
     applied = _invoke(
         "delete",
         "--model",
@@ -1014,10 +1043,6 @@ def test_measure_delete_help_documents_force() -> None:
     result = CliRunner().invoke(cli, ("measure", "delete", "--help"))
     assert result.exit_code == 0, result.output
     assert "--force" in result.stdout
-
-
-def _add_table(model: Path, filename: str, text: str) -> None:
-    (model / "definition" / "tables" / filename).write_text(text, encoding="utf-8")
 
 
 def test_measure_delete_refusal_names_every_dependent_and_table(tmp_path: Path) -> None:
@@ -1242,3 +1267,33 @@ def test_measure_delete_self_reference_does_not_block_delete(tmp_path: Path) -> 
     assert table_file.read_text(encoding="utf-8") == (
         "table T\n\tcolumn A\n\t\tdataType: int64\n\n"
     )
+
+
+def test_measure_delete_blocks_other_table_qualified_reference_without_matching_column(
+    tmp_path: Path,
+) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        ("table T\n\tcolumn A\n\t\tdataType: int64\n\n\tmeasure Base = SUM(T[A])\n"),
+    )
+    _add_table(
+        model,
+        "U.tmdl",
+        ("table U\n\tcolumn B\n\t\tdataType: int64\n\n\tmeasure Dependent = U[Base] * 2\n"),
+    )
+    before = _snapshot(model)
+    result = _invoke(
+        "delete",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "Base",
+        "--json",
+    )
+    assert result.exit_code == 1, result.output
+    payload = json.loads(result.stdout)
+    assert payload["error"]["code"] == "measure.in-use"
+    assert "Dependent" in payload["error"]["message"]
+    assert _snapshot(model) == before
