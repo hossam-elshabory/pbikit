@@ -99,6 +99,57 @@ def test_release_workflow_smokes_built_wheel_on_both_os() -> None:
     assert "model inspect" in script
 
 
+def test_release_workflow_gates_semantic_release_on_quality_and_tests() -> None:
+    workflow = _load_workflow("release.yml")
+    release = _job(workflow, "release")
+    verify_quality = _job(workflow, "verify-quality")
+    verify_tests = _job(workflow, "verify-tests")
+
+    assert release["needs"] == ["verify-quality", "verify-tests"]
+
+    quality_script = _run_script(verify_quality)
+    for command in (
+        "uv sync --locked --group dev",
+        "uv lock --check",
+        "ruff format --check",
+        "ruff check",
+        "ty check",
+        "uv build",
+    ):
+        assert command in quality_script, command
+
+    tests_script = _run_script(verify_tests)
+    matrix = verify_tests["strategy"]["matrix"]
+    assert set(matrix["os"]) == {"ubuntu-latest", "windows-latest"}
+    assert set(matrix["python-version"]) == {"3.14", "3.15"}
+    assert "uv sync --locked --group dev" in tests_script
+    assert "pytest -q" in tests_script
+
+
+def test_release_gate_jobs_mirror_ci_checks() -> None:
+    ci = _load_workflow("ci.yml")
+    release = _load_workflow("release.yml")
+    ci_quality = _job(ci, "quality")
+    ci_tests = _job(ci, "tests")
+    verify_quality = _job(release, "verify-quality")
+    verify_tests = _job(release, "verify-tests")
+
+    for command in (
+        "uv sync --locked --group dev",
+        "uv lock --check",
+        "ruff format --check",
+        "ruff check",
+        "ty check",
+        "uv build",
+    ):
+        assert command in _run_script(ci_quality)
+        assert command in _run_script(verify_quality)
+
+    assert "pytest -q" in _run_script(ci_tests)
+    assert "pytest -q" in _run_script(verify_tests)
+    assert verify_tests["strategy"]["matrix"] == ci_tests["strategy"]["matrix"]
+
+
 def _load_pyproject() -> dict[str, Any]:
     loaded = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert isinstance(loaded, dict)
