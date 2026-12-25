@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 from importlib.resources import as_file, files
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from click.testing import CliRunner
 
+import pbikit.skills.installer as installer_module
 from pbikit.cli import cli
 from pbikit.skills import BUNDLED_SKILL_NAMES
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
+
     import pytest
 
 
@@ -350,3 +354,78 @@ def test_skills_install_force_fails_when_existing_content_blocks_a_needed_direct
     payload = json.loads(result.stdout)
     assert payload["error"]["code"] == "io.write-failed"
     assert _tree(target) == before
+
+
+def test_skills_install_reports_unreadable_existing_skill(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    target = tmp_path / ".agents" / "skills"
+    existing_file = target / "pbikit" / "SKILL.md"
+    existing_file.parent.mkdir(parents=True)
+    existing_file.write_text("locally edited\n", encoding="utf-8")
+    original_read_bytes = Path.read_bytes
+
+    def deny_read(self: Path) -> bytes:
+        if self == existing_file:
+            msg = "permission denied"
+            raise PermissionError(msg)
+        return original_read_bytes(self)
+
+    monkeypatch.setattr(Path, "read_bytes", deny_read)
+
+    result = CliRunner().invoke(cli, ("skills", "install", "pbikit", "--json"))
+
+    assert result.exit_code == 1
+    payload = json.loads(result.stdout)
+    assert payload["error"]["code"] == "io.read-failed"
+    assert payload["error"]["message"] == ("Installed skill 'pbikit' could not be read.")
+    assert payload["error"]["details"] == {"skill": "pbikit"}
+    assert existing_file.read_text(encoding="utf-8") == "locally edited\n"
+
+
+def test_skills_install_rejects_non_utf8_bundled_skill(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bundled_root = tmp_path / "bundled"
+    skill_root = bundled_root / "pbikit"
+    skill_root.mkdir(parents=True)
+    (skill_root / "SKILL.md").write_bytes(b"\xff\xfe invalid")
+
+    @contextmanager
+    def fake_bundled_root() -> Generator[Path]:
+        yield bundled_root
+
+    monkeypatch.setattr(installer_module, "_bundled_skills_root", fake_bundled_root)
+
+    result = CliRunner().invoke(cli, ("skills", "install", "pbikit", "--json"))
+
+    assert result.exit_code == 1
+    payload = json.loads(result.stdout)
+    assert payload["error"]["code"] == "skills.validation-failed"
+    assert payload["error"]["message"] == ("Bundled skill 'pbikit' contains a non-UTF-8 file.")
+    assert payload["error"]["details"] == {"skill": "pbikit"}
+
+
+def test_skills_install_rejects_empty_bundled_skill_directory(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bundled_root = tmp_path / "bundled"
+    (bundled_root / "pbikit").mkdir(parents=True)
+
+    @contextmanager
+    def fake_bundled_root() -> Generator[Path]:
+        yield bundled_root
+
+    monkeypatch.setattr(installer_module, "_bundled_skills_root", fake_bundled_root)
+
+    result = CliRunner().invoke(cli, ("skills", "install", "pbikit", "--json"))
+
+    assert result.exit_code == 1
+    payload = json.loads(result.stdout)
+    assert payload["error"]["code"] == "skills.validation-failed"
+    assert payload["error"]["message"] == ("Bundled skill 'pbikit' contains no Markdown files.")
+    assert payload["error"]["details"] == {"skill": "pbikit"}

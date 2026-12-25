@@ -90,3 +90,11 @@ def test_parse_frontmatter_reports_duplicate_fields() -> None:
 
     assert parsed.model is None
     assert any("Duplicate frontmatter field" in issue.message for issue in parsed.issues)
+
+
+def test_parse_frontmatter_rejects_non_mapping_frontmatter() -> None:
+    parsed = parse_frontmatter("---\n- item\n---\nBody\n")
+
+    assert parsed.model is None
+    assert [issue.message for issue in parsed.issues] == ["Frontmatter must be a YAML mapping."]
+    assert parsed.issues[0].hint == "Define fields such as name and description in a YAML mapping."

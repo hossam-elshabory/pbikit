@@ -939,3 +939,138 @@ def test_bundled_skill_missing_version_metadata_is_rejected(
     issue = _find_issue(issues, path="SKILL.md", field="metadata.pbikit.skill-version")
     assert "must include" in issue.message
     assert issue.hint is not None
+
+
+def test_unreadable_skill_file_is_reported_as_issue(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = write_skill(tmp_path / "demo-skill")
+    skill_file = root / "SKILL.md"
+    original_read_text = Path.read_text
+
+    def deny_read(self: Path, encoding: str | None = None) -> str:
+        if self == skill_file:
+            msg = "permission denied"
+            raise PermissionError(msg)
+        return original_read_text(self, encoding=encoding)
+
+    monkeypatch.setattr(Path, "read_text", deny_read)
+
+    issues = validate_skill_directory(root)
+
+    issue = _find_issue(issues, path="SKILL.md")
+    assert issue.message == "File could not be read."
+    assert issue.hint == "Check that SKILL.md is readable and try again."
+
+
+def test_external_reference_symlink_escaping_root_is_rejected(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+) -> None:
+    root = write_skill(
+        tmp_path / "demo-skill",
+        body="Read [escape](references/escape.md) when needed.\n",
+    )
+    references = root / "references"
+    references.mkdir()
+    outside = tmp_path / "outside.md"
+    outside.write_text("# Outside\n", encoding="utf-8")
+    try:
+        (references / "escape.md").symlink_to(outside)
+    except OSError:
+        pytest.skip("symlinks are not available on this platform")
+
+    issues = validate_skill_directory(root)
+
+    issue = _find_issue(issues, path="references/escape.md")
+    assert issue.message == "Reference file 'references/escape.md' escapes the skill root."
+    assert issue.hint is not None
+
+
+def test_validate_bundled_skills_reports_unreadable_bundled_root(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "not-a-directory"
+    root.write_text("not a directory\n", encoding="utf-8")
+    _use_bundled_root(monkeypatch, root)
+
+    report = validate_bundled_skills()
+
+    assert report.validated == ()
+    assert len(report.issues) == 1
+    issue = report.issues[0]
+    assert issue.skill == "bundled"
+    assert issue.path == "."
+    assert issue.message == "Bundled skills directory could not be read."
+    assert issue.hint == "Reinstall pbikit or check package files."
+
+
+def test_list_bundled_skills_fails_closed_when_bundled_root_unreadable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = tmp_path / "not-a-directory"
+    root.write_text("not a directory\n", encoding="utf-8")
+    _use_bundled_root(monkeypatch, root)
+
+    with pytest.raises(SkillValidationError) as exc_info:
+        list_bundled_skills()
+
+    issue = exc_info.value.report.issues[0]
+    assert issue.skill == "bundled"
+    assert issue.message == "Bundled skills directory could not be read."
+
+
+def test_unreadable_reference_file_is_reported_as_issue(
+    tmp_path: Path,
+    write_skill: Callable[..., Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = write_skill(
+        tmp_path / "demo-skill",
+        body="Read [notes](references/notes.md) when needed.\n",
+        files={"references/notes.md": "# Notes\n"},
+    )
+    reference_file = root / "references" / "notes.md"
+    original_read_text = Path.read_text
+
+    def deny_read(self: Path, encoding: str | None = None) -> str:
+        if self == reference_file:
+            msg = "permission denied"
+            raise PermissionError(msg)
+        return original_read_text(self, encoding=encoding)
+
+    monkeypatch.setattr(Path, "read_text", deny_read)
+
+    issues = validate_skill_directory(root)
+
+    issue = _find_issue(issues, path="references/notes.md")
+    assert issue.message == "File could not be read."
+    assert issue.hint == "Check that the reference file is readable and try again."
+
+
+def test_validate_external_skills_reports_uninspectable_path_as_not_directory(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "uninspectable"
+    original_is_dir = Path.is_dir
+
+    def deny_is_dir(self: Path) -> bool:
+        if self == path:
+            msg = "permission denied"
+            raise PermissionError(msg)
+        return original_is_dir(self)
+
+    monkeypatch.setattr(Path, "is_dir", deny_is_dir)
+
+    report = validate_external_skills([path])
+
+    assert report.validated == ()
+    assert len(report.issues) == 1
+    issue = report.issues[0]
+    assert issue.skill == "uninspectable"
+    assert issue.message == "Skill path 'uninspectable' is not a directory."
