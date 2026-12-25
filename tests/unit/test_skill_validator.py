@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -127,6 +128,7 @@ def test_name_must_be_lowercase_ascii_hyphenated(
     assert "String should match pattern" in issue.message
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows filesystems are case-insensitive")
 def test_skill_entry_file_casing_must_be_exact(tmp_path: Path) -> None:
     root = tmp_path / "demo-skill"
     root.mkdir()
@@ -756,6 +758,7 @@ def test_validate_external_dot_path_uses_resolved_directory_name(
     assert report.validated == ("demo-skill",)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="chmod does not remove read access on Windows")
 def test_validate_external_skills_reports_unreadable_directory_as_issue(
     tmp_path: Path,
     write_skill: Callable[..., Path],

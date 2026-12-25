@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from hashlib import sha256
 from typing import TYPE_CHECKING
 
@@ -39,6 +40,9 @@ def _change(path: Path, text: str) -> FileChange:
     )
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="POSIX file permissions are not available on Windows"
+)
 def test_partial_rename_failure_rolls_back_every_file_byte_identically(tmp_path: Path) -> None:
     first = tmp_path / "A.tmdl"
     second = tmp_path / "B.tmdl"
@@ -66,6 +70,9 @@ def test_partial_rename_failure_rolls_back_every_file_byte_identically(tmp_path:
     assert sorted(path.name for path in tmp_path.iterdir()) == ["A.tmdl", "B.tmdl"]
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="POSIX file permissions are not available on Windows"
+)
 def test_commit_preserves_permissions_and_writes_bom_and_new_files(tmp_path: Path) -> None:
     existing = tmp_path / "A.tmdl"
     existing.write_text("old\n", encoding="utf-8", newline="\n")
@@ -94,6 +101,9 @@ def test_commit_preserves_permissions_and_writes_bom_and_new_files(tmp_path: Pat
     assert sorted(path.name for path in tmp_path.iterdir()) == ["A.tmdl", "B.tmdl"]
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="POSIX file permissions are not available on Windows"
+)
 @pytest.mark.parametrize(
     ("umask_value", "expected_mode"),
     [(0o077, 0o600), (0o027, 0o640), (0o022, 0o644)],

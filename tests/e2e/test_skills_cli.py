@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import socket
+import sys
 from typing import TYPE_CHECKING
 
+import pytest
 from click.testing import CliRunner
 
 import pbikit
@@ -17,8 +19,6 @@ from pbikit.skills import SkillIssue, SkillValidationError, SkillValidationRepor
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
-
-    import pytest
 
 VERSION = pbikit.__version__
 
@@ -302,6 +302,7 @@ def test_skills_validate_missing_external_path_fails_with_validation_code(
     assert "is not a directory" in payload["error"]["diagnostics"][0]["message"]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="chmod does not remove read access on Windows")
 def test_skills_validate_unreadable_external_path_fails_with_validation_code(
     tmp_path: Path,
     write_skill: Callable[..., Path],
