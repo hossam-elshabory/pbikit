@@ -304,3 +304,57 @@ def test_large_generated_document_and_8kb_line_fixture_scan_under_generous_guard
     assert max(len(line) for line in large_line.splitlines()) >= 8192
     assert len(large_data.splitlines()) == 3001
     assert elapsed < 1.5, f"large TMDL scan took {elapsed:.3f}s"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected_message"),
+    [
+        ("ref !!!\n", "ref line is missing an object kind and name."),
+        ("ref table\n", "ref line is missing an object name."),
+    ],
+)
+def test_incomplete_ref_lines_fail_closed_with_diagnostic(
+    text: str,
+    expected_message: str,
+) -> None:
+    parsed = parse_tmdl(DocumentId("model.tmdl"), text)
+
+    errors = [item for item in parsed.diagnostics if item.severity is Severity.ERROR]
+    assert len(errors) == 1
+    assert errors[0].id == "tmdl.syntax.unclosed-quote"
+    assert errors[0].message == expected_message
+    assert errors[0].hint is not None
+
+
+def test_declaration_keyword_without_name_fails_closed() -> None:
+    parsed = parse_tmdl(DocumentId("T.tmdl"), "table\n")
+
+    errors = [item for item in parsed.diagnostics if item.severity is Severity.ERROR]
+    assert [item.id for item in errors] == ["tmdl.syntax.unclosed-quote"]
+    assert errors[0].message == "Declaration 'table' is missing a name."
+    assert errors[0].hint is not None
+
+
+@pytest.mark.parametrize(
+    ("text", "expected_message"),
+    [
+        (
+            "table T\n\tmeasure M = ```dax\n",
+            "A code fence must be opened on a line containing only ```.",
+        ),
+        (
+            "table T\n\tmeasure M =\n\t\t\t```\n\t\t\tSUM(T[A])\n\t\t\t``` trailing\n",
+            "Closing fence must contain only ``` with no trailing content.",
+        ),
+    ],
+)
+def test_malformed_expression_code_fences_fail_closed(
+    text: str,
+    expected_message: str,
+) -> None:
+    parsed = parse_tmdl(DocumentId("T.tmdl"), text)
+
+    errors = [item for item in parsed.diagnostics if item.severity is Severity.ERROR]
+    assert [item.id for item in errors] == ["tmdl.syntax.unclosed-fence"]
+    assert errors[0].message == expected_message
+    assert errors[0].hint is not None

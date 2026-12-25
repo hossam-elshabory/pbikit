@@ -530,3 +530,57 @@ def test_partial_table_declarations_merge_across_documents(tmp_path: Path) -> No
     assert table["description"] == "Second partial declaration."
     assert table["column_count"] == 1
     assert table["measure_count"] == 1
+
+
+def test_inspect_reports_unreadable_tmdl_document_as_io_read_failed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model = _write_simple_model(tmp_path / "Unreadable.SemanticModel")
+    table_file = model / "definition" / "tables" / "T.tmdl"
+    original_read_bytes = Path.read_bytes
+
+    def deny_read(self: Path) -> bytes:
+        if self == table_file:
+            msg = "permission denied"
+            raise PermissionError(msg)
+        return original_read_bytes(self)
+
+    monkeypatch.setattr(Path, "read_bytes", deny_read)
+
+    result = _invoke("--model", str(model), "--json")
+
+    assert result.exit_code == 1
+    payload = json.loads(result.stdout)
+    assert payload["ok"] is False
+    assert payload["command"] == "model inspect"
+    error = payload["error"]
+    assert error["code"] == "io.read-failed"
+    assert error["message"] == "Failed to read a TMDL document."
+    assert error["hint"] == "Check file permissions and that the file exists."
+    assert error["details"] == {"document": "tables/T.tmdl"}
+
+
+def test_cwd_discovery_skips_unreadable_directories(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project = tmp_path / "project"
+    _write_simple_model(project / "Sales.SemanticModel")
+    unreadable = project / "unreadable"
+    unreadable.mkdir()
+    original_iterdir = Path.iterdir
+
+    def deny_iterdir(self: Path) -> object:
+        if self == unreadable:
+            msg = "permission denied"
+            raise PermissionError(msg)
+        return original_iterdir(self)
+
+    monkeypatch.setattr(Path, "iterdir", deny_iterdir)
+    monkeypatch.chdir(project)
+
+    result = CliRunner().invoke(cli, ("model", "inspect", "--json"))
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["data"]["model"]["name"] == "Simple"
