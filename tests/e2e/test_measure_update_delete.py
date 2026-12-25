@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
+import pytest
 from click.testing import CliRunner, Result
 
 from pbikit.cli import cli
@@ -865,4 +866,379 @@ def test_measure_update_edits_measure_declared_in_secondary_table_document(
     )
     assert (model / "definition" / "tables" / "T2.tmdl").read_text(encoding="utf-8") == (
         "table T\n\n\tmeasure M = 2\n"
+    )
+
+
+def test_measure_delete_refuses_when_referenced_and_dry_run_touches_nothing(
+    tmp_path: Path,
+) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        (
+            "table T\n"
+            "\tcolumn A\n"
+            "\t\tdataType: int64\n"
+            "\n"
+            "\tmeasure Base = SUM(T[A])\n"
+            "\n"
+            "\tmeasure Dependent = [Base] * 2\n"
+        ),
+    )
+    before = _snapshot(model)
+    result = _invoke(
+        "delete",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "Base",
+        "--json",
+    )
+    assert result.exit_code == 1, result.output
+    payload = json.loads(result.stdout)
+    assert payload["ok"] is False
+    assert payload["error"]["code"] == "measure.in-use"
+    assert "Dependent" in payload["error"]["message"]
+    assert "T" in payload["error"]["message"]
+    assert _snapshot(model) == before
+    assert not list(model.rglob("*.tmp"))
+
+    dry = _invoke(
+        "delete",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "Base",
+        "--dry-run",
+        "--json",
+    )
+    assert dry.exit_code == 1, dry.output
+    assert json.loads(dry.stdout)["error"]["code"] == "measure.in-use"
+    assert _snapshot(model) == before
+    assert not list(model.rglob("*.tmp"))
+
+
+def test_measure_delete_force_dry_run_and_apply_report_dependent_warning(
+    tmp_path: Path,
+) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        (
+            "table T\n"
+            "\tcolumn A\n"
+            "\t\tdataType: int64\n"
+            "\n"
+            "\tmeasure Base = SUM(T[A])\n"
+            "\n"
+            "\tmeasure Dependent = [Base] * 2\n"
+        ),
+    )
+    table_file = model / "definition" / "tables" / "T.tmdl"
+    before = _snapshot(model)
+    dry = _invoke(
+        "delete",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "Base",
+        "--force",
+        "--dry-run",
+        "--json",
+    )
+    assert dry.exit_code == 0, dry.output
+    dry_payload = json.loads(dry.stdout)
+    assert dry_payload["data"]["applied"] is False
+    assert dry_payload["data"]["changed_files"] == []
+    assert dry_payload["data"]["plan"]["changes"][0]["operation"] == (
+        "delete measure 'Base' from table 'T'"
+    )
+    assert _snapshot(model) == before
+
+    applied = _invoke(
+        "delete",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "Base",
+        "--force",
+        "--json",
+    )
+    assert applied.exit_code == 0, applied.output
+    payload = json.loads(applied.stdout)
+    assert payload["data"]["applied"] is True
+    assert payload["data"]["changed_files"] == ["tables/T.tmdl"]
+    assert any(
+        warning["id"] == "dax.reference.unknown-member-unqualified"
+        for warning in payload["warnings"]
+    )
+    assert table_file.read_text(encoding="utf-8") == (
+        "table T\n\tcolumn A\n\t\tdataType: int64\n\n\tmeasure Dependent = [Base] * 2\n"
+    )
+
+
+def test_measure_delete_force_preserves_crlf_bom_and_missing_final_newline(
+    tmp_path: Path,
+) -> None:
+    model = _write_model(tmp_path / "M.SemanticModel", "")
+    table_file = model / "definition" / "tables" / "T.tmdl"
+    table_file.write_bytes(
+        b"\xef\xbb\xbftable T\r\n\tcolumn A\r\n\t\tdataType: int64\r\n\r\n"
+        b"\tmeasure Base = 1\r\n\tmeasure Dependent = [Base] * 2"
+    )
+    result = _invoke(
+        "delete",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "Base",
+        "--force",
+        "--json",
+    )
+    assert result.exit_code == 0, result.output
+    assert table_file.read_bytes() == (
+        b"\xef\xbb\xbftable T\r\n\tcolumn A\r\n\t\tdataType: int64\r\n\r\n"
+        b"\tmeasure Dependent = [Base] * 2"
+    )
+
+
+def test_measure_delete_help_documents_force() -> None:
+    result = CliRunner().invoke(cli, ("measure", "delete", "--help"))
+    assert result.exit_code == 0, result.output
+    assert "--force" in result.stdout
+
+
+def _add_table(model: Path, filename: str, text: str) -> None:
+    (model / "definition" / "tables" / filename).write_text(text, encoding="utf-8")
+
+
+def test_measure_delete_refusal_names_every_dependent_and_table(tmp_path: Path) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        (
+            "table T\n"
+            "\tcolumn A\n"
+            "\t\tdataType: int64\n"
+            "\n"
+            "\tmeasure Base = SUM(T[A])\n"
+            "\n"
+            "\tmeasure SameTable = [base] * 2\n"
+        ),
+    )
+    _add_table(
+        model,
+        "U.tmdl",
+        (
+            "table U\n"
+            "\tcolumn B\n"
+            "\t\tdataType: int64\n"
+            "\n"
+            "\tmeasure CrossTable = 'T'[BASE] * 3\n"
+            "\t\tisHidden\n"
+        ),
+    )
+    before = _snapshot(model)
+    result = _invoke(
+        "delete",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "Base",
+        "--json",
+    )
+    assert result.exit_code == 1, result.output
+    payload = json.loads(result.stdout)
+    assert payload["error"]["code"] == "measure.in-use"
+    message = payload["error"]["message"]
+    assert "SameTable" in message
+    assert "'T'" in message
+    assert "CrossTable" in message
+    assert "'U'" in message
+    assert _snapshot(model) == before
+
+
+def test_measure_delete_refusal_handles_unicode_quoted_and_case_insensitive_names(
+    tmp_path: Path,
+) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        "table 'Ventes Éclair'\n\tcolumn A\n\t\tdataType: int64\n",
+    )
+    _add_table(
+        model,
+        "Ventes Éclair.tmdl",
+        (
+            "table 'Ventes Éclair'\n"
+            "\tcolumn A\n"
+            "\t\tdataType: int64\n"
+            "\n"
+            "\tmeasure 'Montant Éclair' = SUM('Ventes Éclair'[A])\n"
+            "\t\tisHidden\n"
+            "\n"
+            "\tmeasure Analyse =\n"
+            "\t\t\tVAR x = 'Ventes Éclair'[MONTANT ÉCLAIR]\n"
+            "\t\t\tRETURN x * 2\n"
+        ),
+    )
+    result = _invoke(
+        "delete",
+        "--model",
+        str(model),
+        "--table",
+        "Ventes Éclair",
+        "--name",
+        "Montant Éclair",
+        "--json",
+    )
+    assert result.exit_code == 1, result.output
+    payload = json.loads(result.stdout)
+    assert payload["error"]["code"] == "measure.in-use"
+    assert "Analyse" in payload["error"]["message"]
+    assert "Ventes Éclair" in payload["error"]["message"]
+
+
+def test_measure_delete_refusal_handles_partial_declaration(tmp_path: Path) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        "table T\n\tcolumn A\n\t\tdataType: int64\n",
+    )
+    _add_table(
+        model,
+        "T2.tmdl",
+        "table T\n\n\tmeasure Base = SUM(T[A])\n",
+    )
+    _add_table(
+        model,
+        "U.tmdl",
+        "table U\n\n\tmeasure Dependent = [Base] * 2\n",
+    )
+    before = _snapshot(model)
+    result = _invoke(
+        "delete",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "Base",
+        "--json",
+    )
+    assert result.exit_code == 1, result.output
+    payload = json.loads(result.stdout)
+    assert payload["error"]["code"] == "measure.in-use"
+    assert "Dependent" in payload["error"]["message"]
+    assert "U" in payload["error"]["message"]
+    assert _snapshot(model) == before
+
+
+@pytest.mark.parametrize(
+    "dependent_snippet",
+    [
+        "measure Dependent = [Base] * 2\n",
+        "measure Dependent =\n\t\t\tVAR x = [Base]\n\t\t\tRETURN x * 2\n",
+        "measure Dependent =\n\t\t\t```\n\t\t\t[Base] * 2\n\t\t\t```\n",
+    ],
+    ids=["inline", "indented", "fenced"],
+)
+def test_measure_delete_refusal_handles_expression_forms(
+    tmp_path: Path,
+    dependent_snippet: str,
+) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        (
+            "table T\n"
+            "\tcolumn A\n"
+            "\t\tdataType: int64\n"
+            "\n"
+            "\tmeasure Base = SUM(T[A])\n"
+            "\n"
+            "\t" + dependent_snippet
+        ),
+    )
+    result = _invoke(
+        "delete",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "Base",
+        "--json",
+    )
+    assert result.exit_code == 1, result.output
+    assert json.loads(result.stdout)["error"]["code"] == "measure.in-use"
+
+
+def test_measure_delete_column_references_are_not_false_dependents(tmp_path: Path) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        (
+            "table T\n"
+            "\tcolumn Base\n"
+            "\t\tdataType: int64\n"
+            "\n"
+            "\tmeasure Base = SUM(T[Base])\n"
+            "\n"
+            "\tmeasure QualifiedColumn = SUM(T[Base])\n"
+        ),
+    )
+    _add_table(
+        model,
+        "U.tmdl",
+        (
+            "table U\n"
+            "\tcolumn Base\n"
+            "\t\tdataType: int64\n"
+            "\n"
+            "\tmeasure UnqualifiedColumn = SUM([Base])\n"
+        ),
+    )
+    result = _invoke(
+        "delete",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "Base",
+        "--json",
+    )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["data"]["applied"] is True
+    deleted = (model / "definition" / "tables" / "T.tmdl").read_text(encoding="utf-8")
+    assert "measure Base" not in deleted
+    assert "measure QualifiedColumn" in deleted
+
+
+def test_measure_delete_self_reference_does_not_block_delete(tmp_path: Path) -> None:
+    model = _write_model(
+        tmp_path / "M.SemanticModel",
+        ("table T\n\tcolumn A\n\t\tdataType: int64\n\n\tmeasure Base = [Base] + SUM(T[A])\n"),
+    )
+    table_file = model / "definition" / "tables" / "T.tmdl"
+    result = _invoke(
+        "delete",
+        "--model",
+        str(model),
+        "--table",
+        "T",
+        "--name",
+        "Base",
+        "--json",
+    )
+    assert result.exit_code == 0, result.output
+    assert table_file.read_text(encoding="utf-8") == (
+        "table T\n\tcolumn A\n\t\tdataType: int64\n\n"
     )

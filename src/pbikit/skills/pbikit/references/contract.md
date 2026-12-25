@@ -90,6 +90,7 @@ Advisory warnings also appear in the top-level `warnings` array.
 - `relationship.ambiguous`: more than one relationship matches the endpoints.
 - `table.in-use`: table deletion is blocked by existing dependents.
 - `column.in-use`: column deletion is blocked by existing dependents.
+- `measure.in-use`: measure deletion is blocked by existing measure references; review the named dependents or re-run with `--force`.
 - `column.invalid-form`: column options do not form a valid data or calculated column.
 - `validation.failed`: model validation or inspect found hard diagnostics.
 - `io.read-failed`: a file could not be read.

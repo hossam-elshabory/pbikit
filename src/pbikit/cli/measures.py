@@ -308,11 +308,12 @@ def _measure_update(  # noqa: PLR0913
     emit_mutation_success("measure update", result, json_output=json_output)
 
 
-def _measure_delete(
+def _measure_delete(  # noqa: PLR0913
     *,
     model_path: Path | None,
     table_name: str,
     measure_name: str,
+    force: bool,
     dry_run: bool,
     json_output: bool,
 ) -> None:
@@ -322,15 +323,18 @@ def _measure_delete(
             message="Table and measure names must not be empty.",
             hint="Provide non-empty values for --table and --name.",
         )
-    request = MeasureDeleteRequest(table=table_name, name=measure_name)
+    request = MeasureDeleteRequest(table=table_name, name=measure_name, force=force)
+    analyzer = LocalDaxAnalyzer()
     result = execute_mutation(
         model_path,
         cwd=Path.cwd(),
         store=LocalModelStore(),
         locate_model=discover_model,
-        analyzer=LocalDaxAnalyzer(),
+        analyzer=analyzer,
         rebuild_model=rebuild_loaded_model,
-        build_plan=lambda loaded, baseline: delete_measure_plan(loaded, baseline, request),
+        build_plan=lambda loaded, baseline: delete_measure_plan(
+            loaded, baseline, request, analyzer
+        ),
         dry_run=dry_run,
     )
     raise_mutation_failure(result)
@@ -412,6 +416,11 @@ def measure_update_command(  # noqa: PLR0913
 )
 @click.option("--table", "table_name", required=True, help="Target table name.")
 @click.option("--name", "measure_name", required=True, help="Target measure name.")
+@click.option(
+    "--force",
+    is_flag=True,
+    help="Delete the measure even when other measures reference it.",
+)
 @click.option("--dry-run", is_flag=True, help="Return the change plan without modifying files.")
 @click.option(
     "--model",
@@ -420,10 +429,11 @@ def measure_update_command(  # noqa: PLR0913
     help="Path to a semantic model folder, definition folder, or model.tmdl file.",
 )
 @click.option("--json", "json_output", is_flag=True, help="Emit a JSON envelope on stdout.")
-def measure_delete_command(
+def measure_delete_command(  # noqa: PLR0913
     *,
     table_name: str,
     measure_name: str,
+    force: bool,
     dry_run: bool,
     model_path: Path | None,
     json_output: bool,
@@ -433,6 +443,7 @@ def measure_delete_command(
         model_path=model_path,
         table_name=table_name,
         measure_name=measure_name,
+        force=force,
         dry_run=dry_run,
         json_output=json_output,
     )

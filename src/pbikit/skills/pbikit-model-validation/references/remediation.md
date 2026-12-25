@@ -119,8 +119,10 @@ diagnostics in location order and re-run validation after each fix.
   endpoints before retrying.
 - `relationship.ambiguous` — inspect relationships and address the intended endpoint
   pair unambiguously.
-- `table.in-use` or `column.in-use` — remove or update dependent relationships or
-  references before deleting.
+- `table.in-use`, `column.in-use`, or `measure.in-use` — remove or update dependent
+  relationships, columns, or measures before deleting. A referenced measure delete
+  names its dependent measures and tables; review them and use `--force` only when
+  breaking those references is intentional.
 - `column.invalid-form` — choose either calculated expression form or data-column
   options consistently, then re-plan.
 - `model.not-found`, `model.ambiguous-location`, `model.invalid-location`, or

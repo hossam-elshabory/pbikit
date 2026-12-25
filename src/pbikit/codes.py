@@ -85,6 +85,7 @@ _DOMAIN_IO = _specs(
         "relationship.not-found",
         "relationship.ambiguous",
         "table.in-use",
+        "measure.in-use",
         "column.in-use",
         "column.invalid-form",
         "skills.validation-failed",

@@ -49,7 +49,10 @@ model. Follow the shared locate → inspect → plan → apply → validate work
   and re-run validation after each dependent change.
 - Before deleting a measure, inspect existing measures for references to it and check
   that no other measure depends on it. Run delete with `--dry-run` and verify the exact
-  target table and measure name. Deleting a referenced measure can break downstream DAX.
+  target table and measure name. Deletion fails closed when another measure references
+  the target and names the dependent measures and tables; update or remove them first.
+  Use `--force` only after reviewing that refusal and accepting that surviving DAX
+  references will need repair.
 - Keep unrelated measures, comments, formatting, encoding, and unknown properties
   intact. Use the CLI update path rather than rewriting whole TMDL files.
 - Rely on `pbikit measure --help` for the current option surface; do not infer flags

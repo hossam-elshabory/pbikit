@@ -39,7 +39,9 @@ not treat every warning as a hard failure.
 - A set of fields already matching the requested state produces a no-op plan with no
   changed files. Treat that as success, not a missing edit.
 - Before deleting a measure, list measures and inspect other expressions that reference
-  it. Delete only after dependent measures are updated or removed, and always preview
-  the delete plan with `--dry-run --json`.
+  it. A referenced measure delete fails closed and names the dependent measures and
+  their tables. Update or remove those dependents first, or preview a forced delete with
+  `--force --dry-run --json` and use `--force` only after reviewing the refusal and
+  accepting that surviving references will need repair.
 - After any measure add, update, or delete, re-inspect or list measures and run model
   validation. Report remaining advisory warnings rather than hiding them.

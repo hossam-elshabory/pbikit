@@ -33,6 +33,7 @@ DOMAIN_IO_CODES = {
     "relationship.not-found",
     "relationship.ambiguous",
     "table.in-use",
+    "measure.in-use",
     "column.in-use",
     "column.invalid-form",
     "skills.validation-failed",
