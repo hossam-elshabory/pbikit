@@ -189,17 +189,6 @@ command lists its flags.
 Logs go to stderr, so stdout stays reserved for results. `--log-level` and `--log-json`
 (env: `PBIKIT_LOG_LEVEL`, `PBIKIT_LOG_JSON`) control stderr output.
 
-## Documentation
-
-- [CONTRIBUTING.md](https://github.com/outlier-co/pbikit/blob/main/CONTRIBUTING.md):
-  development setup, PR process, test policy, releases.
-- [SECURITY.md](https://github.com/outlier-co/pbikit/blob/main/SECURITY.md): supported
-  versions, private reporting, audit posture.
-- [GLOSSARY.md](https://github.com/outlier-co/pbikit/blob/main/GLOSSARY.md): the
-  vocabulary used in code, tests, and diagnostics.
-- [docs/adr/](https://github.com/outlier-co/pbikit/tree/main/docs/adr): architecture
-  decision records.
-
 ## Contribution
 
 > [!WARNING]
